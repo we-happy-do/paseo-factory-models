@@ -9,7 +9,14 @@ import {
 import { randomUUID, createHash } from "node:crypto";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { RpcInput } from "@getpaseo/plugin";
-import { roles, type modelsRpc, type Role } from "../shared/models";
+import {
+  roles,
+  modelsRpc,
+  whiteboardSyncRpc,
+  type Appearance,
+  type WhiteboardMode,
+  type Role,
+} from "../shared/models";
 
 function byRole<T>(get: (role: Role) => T) {
   return Object.fromEntries(roles.map((role) => [role, get(role)])) as Record<
@@ -23,8 +30,9 @@ const conflict = "配置已被修改，请重新加载后再选择。";
 export async function configure(
   path: string,
   api: PluginHandlerContext["paseo"]["providers"],
-  { save }: RpcInput<typeof modelsRpc>,
+  input: RpcInput<typeof modelsRpc>,
 ) {
+  const { save } = modelsRpc.input.parse(input);
   const raw = await readFile(path, "utf8").catch(() => {
     throw Error("无法读取 repos.json。首次使用请先在下方一键安装。");
   });
@@ -94,26 +102,62 @@ export async function configure(
     }
     return items.map(({ label, value }) => ({ label, value }));
   });
-  let saved = raw;
-  if (changed) {
-    const tmp = path + "." + randomUUID();
-    try {
-      saved = JSON.stringify(config, null, 2) + "\n";
-      await writeFile(tmp, saved, { mode: 0o600, flag: "wx" });
-      if ((await readFile(path, "utf8")) !== raw) throw Error(conflict);
-      await copyFile(path, path + ".before-plugin");
-      await chmod(path + ".before-plugin", 0o600);
-      await rename(tmp, path);
-    } finally {
-      await unlink(tmp).catch(() => {});
+  const board = config.defaults.whiteboard;
+  let theme: Appearance = board?.theme === "light" ? "light" : "dark";
+  let mode: WhiteboardMode = board?.follow_client === true ? "auto" : theme;
+  if (save?.whiteboard !== undefined) {
+    mode = save.whiteboard;
+    theme = mode === "auto" ? (save.clientAppearance ?? theme) : mode;
+    const follow_client = mode === "auto";
+    if (board?.theme !== theme || board.follow_client !== follow_client) {
+      config.defaults.whiteboard = { ...board, theme, follow_client };
+      changed = true;
     }
   }
+  const saved = changed ? await writeConfig(path, raw, config, true) : raw;
   return {
     version: version(saved),
+    whiteboard: { mode, theme },
     selected,
     options,
     warning: roles.some((role) => !options[role].length)
       ? "部分档位没有可选模型，请检查 Paseo 的模型显示设置和思考强度。"
       : "",
   };
+}
+
+export async function syncWhiteboard(path: string, appearance: Appearance) {
+  whiteboardSyncRpc.input.parse({ appearance });
+  const raw = await readFile(path, "utf8").catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  if (raw === undefined) return false;
+  const config = JSON.parse(raw);
+  const board = config?.defaults?.whiteboard;
+  if (board?.follow_client !== true || board.theme === appearance) return false;
+  board.theme = appearance;
+  await writeConfig(path, raw, config, false);
+  return true;
+}
+
+async function writeConfig(
+  path: string,
+  raw: string,
+  config: unknown,
+  backup: boolean,
+) {
+  const tmp = path + "." + randomUUID();
+  const saved = JSON.stringify(config, null, 2) + "\n";
+  try {
+    await writeFile(tmp, saved, { mode: 0o600, flag: "wx" });
+    if ((await readFile(path, "utf8")) !== raw) throw Error(conflict);
+    if (backup) {
+      await copyFile(path, path + ".before-plugin");
+      await chmod(path + ".before-plugin", 0o600);
+    }
+    await rename(tmp, path);
+    return saved;
+  } finally {
+    await unlink(tmp).catch(() => {});
+  }
 }

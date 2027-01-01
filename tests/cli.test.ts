@@ -28,6 +28,10 @@ test("离线安装两个可运行命令，重复安装保留配置", async (t) =
   assert.match(run("code-swarm-review", "preflight", "--help"), /repo-root/);
   const cfg = join(home, ".config/software-factory/repos.json");
   const json = JSON.parse(await readFile(cfg, "utf8"));
+  assert.deepEqual(json.defaults.whiteboard, {
+    theme: "dark",
+    follow_client: true,
+  });
   await assert.rejects(
     readFile(join(home, ".agents/skills/factory-deliver/SKILL.md")),
     { code: "ENOENT" },

@@ -7,6 +7,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
+import { whiteboardSyncRpc } from "../shared/models";
 import { cliRpc, projectsRpc, skillsRpc } from "../shared/skills";
 
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -15,6 +16,7 @@ type Props = { hostId: string; theme: PluginTheme };
 export function SkillInstaller({ hostId, theme }: Props) {
   const cache = useQueryClient();
   const cli = useRpc(cliRpc);
+  const sync = useRpc(whiteboardSyncRpc);
   const [confirm, setConfirm] = useState(false);
   const cliKey = ["factory.cli", hostId];
   const tools = useQuery({
@@ -24,12 +26,17 @@ export function SkillInstaller({ hostId, theme }: Props) {
   });
   const change = useMutation({
     mutationFn: (action: "install" | "uninstall") => cli({ action }),
-    onSuccess: (result) => {
+    onSuccess: async (result, action) => {
       cache.setQueryData(cliKey, result);
-      if (!tools.data?.configured)
+      if (!tools.data?.configured) {
+        // 侧栏首次挂载时，安装程序可能还没有创建 repos.json。
+        const appearance = theme.appearance;
+        if (action === "install" && result.configured && appearance)
+          await sync({ appearance }).catch(() => {});
         void cache.invalidateQueries({
           queryKey: ["paseo-factory-models", hostId],
         });
+      }
     },
     onSettled: () => {
       setConfirm(false);

@@ -15,9 +15,16 @@ import {
   SettingsAction,
   SidebarRow,
 } from "@getpaseo/plugin/client/ui";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { modelsRpc, roles, type Selection } from "./shared/models";
+import {
+  modelsRpc,
+  roles,
+  whiteboardSyncRpc,
+  type Appearance,
+  type WhiteboardMode,
+  type Selection,
+} from "./shared/models";
 
 const titles = {
   flash: ["Flash", "本地修复、CI 修复"],
@@ -58,7 +65,7 @@ function ModelScreen({ host, layout, theme }: PluginSurfaceProps) {
             </Text>
           </View>
         </View>
-        <Form key={host.id} hostId={host.id} />
+        <Form key={host.id} hostId={host.id} appearance={theme.appearance} />
         <SkillInstaller
           theme={theme}
           key={"skills-" + host.id}
@@ -71,7 +78,7 @@ function ModelScreen({ host, layout, theme }: PluginSurfaceProps) {
 function ModelSettings({ host, theme }: PluginSurfaceProps) {
   return (
     <>
-      <Form key={host.id} hostId={host.id} />
+      <Form key={host.id} hostId={host.id} appearance={theme.appearance} />
       <SkillInstaller
         theme={theme}
         key={"skills-" + host.id}
@@ -80,7 +87,13 @@ function ModelSettings({ host, theme }: PluginSurfaceProps) {
     </>
   );
 }
-function Form({ hostId }: { hostId: string }) {
+function Form({
+  hostId,
+  appearance,
+}: {
+  hostId: string;
+  appearance?: Appearance;
+}) {
   const cache = useQueryClient();
   const queryKey = ["paseo-factory-models", hostId];
   const request = useRpc(modelsRpc);
@@ -94,11 +107,12 @@ function Form({ hostId }: { hostId: string }) {
   });
   const [draft, setDraft] = useState<{
     selected: Selection;
+    whiteboard: WhiteboardMode;
     version: string;
   }>();
   const save = useMutation({
     mutationFn: (pending: NonNullable<typeof draft>) =>
-      request({ save: pending }),
+      request({ save: { ...pending, clientAppearance: appearance } }),
     onSuccess: (result) => {
       cache.setQueryData(queryKey, result);
       setDraft(undefined);
@@ -106,63 +120,104 @@ function Form({ hostId }: { hostId: string }) {
   });
   const data = query.data;
   const selected = draft?.selected ?? data?.selected;
-  const dirty = roles.some((r) => selected?.[r] !== data?.selected[r]);
+  const whiteboard = draft?.whiteboard ?? data?.whiteboard.mode;
+  const dirty =
+    whiteboard !== data?.whiteboard.mode ||
+    roles.some((r) => selected?.[r] !== data?.selected[r]);
   const busy = save.isPending || query.isFetching;
   return (
-    <SettingsSection title="默认模型">
-      <SettingsCard>
-        {data &&
-          selected &&
-          roles.map((role) => (
-            <SettingsSelect
-              key={role}
-              label={titles[role][0]}
-              hint={titles[role][1]}
-              value={
-                data.options[role].some((o) => o.value === selected[role])
-                  ? selected[role]
-                  : selected[role]
-                    ? "当前模型已隐藏或不可用"
-                    : "请选择模型"
+    <>
+      <SettingsSection title="默认模型">
+        <SettingsCard>
+          {data &&
+            selected &&
+            roles.map((role) => (
+              <SettingsSelect
+                key={role}
+                label={titles[role][0]}
+                hint={titles[role][1]}
+                value={
+                  data.options[role].some((o) => o.value === selected[role])
+                    ? selected[role]
+                    : selected[role]
+                      ? "当前模型已隐藏或不可用"
+                      : "请选择模型"
+                }
+                options={data.options[role]}
+                disabled={busy || !data.options[role].length}
+                onValueChange={(v) => {
+                  save.reset();
+                  setDraft({
+                    version: draft?.version ?? data.version,
+                    selected: { ...selected, [role]: v },
+                    whiteboard: whiteboard ?? data.whiteboard.mode,
+                  });
+                }}
+              />
+            ))}
+        </SettingsCard>
+      </SettingsSection>
+      {data && selected && whiteboard && (
+        <SettingsSection title="手绘白板">
+          <SettingsCard>
+            <SettingsSelect<WhiteboardMode>
+              label="白板主题"
+              value={whiteboard}
+              options={[
+                { value: "auto", label: "跟随客户端" },
+                { value: "dark", label: "深色（深炭灰）" },
+                { value: "light", label: "浅色（暖白）" },
+              ]}
+              hint={
+                (whiteboard === "auto"
+                  ? appearance
+                    ? `客户端当前为${appearance === "dark" ? "深色" : "浅色"}。`
+                    : "客户端未提供明暗，沿用当前主题，默认深色。"
+                  : "") + "仅影响新画的白板图，历史图片保持原样。"
               }
-              options={data.options[role]}
-              disabled={busy || !data.options[role].length}
-              onValueChange={(v) => {
+              disabled={busy}
+              onValueChange={(value) => {
                 save.reset();
                 setDraft({
                   version: draft?.version ?? data.version,
-                  selected: { ...selected, [role]: v },
+                  selected,
+                  whiteboard: value,
                 });
               }}
             />
-          ))}
-        {data && (
+          </SettingsCard>
+        </SettingsSection>
+      )}
+      <SettingsSection title="配置">
+        <SettingsCard>
+          {data && (
+            <SettingsAction
+              label={save.isSuccess ? "已保存" : "应用到所有仓库"}
+              hint="保存默认模型和白板主题。已有的仓库和阶段覆盖仍优先。"
+              actionLabel={save.isPending ? "保存中…" : "保存"}
+              disabled={!dirty || busy}
+              onPress={() => draft && save.mutate(draft)}
+            />
+          )}
           <SettingsAction
-            label={save.isSuccess ? "已保存" : "应用到所有仓库"}
-            hint="只修改默认模型。已有的仓库和阶段覆盖仍优先。"
-            actionLabel={save.isPending ? "保存中…" : "保存"}
-            disabled={!dirty || busy}
-            onPress={() => draft && save.mutate(draft)}
+            label={query.isFetching ? "正在读取配置…" : "重新加载"}
+            hint={
+              dirty
+                ? "丢弃未保存的选择，重新读取配置和模型列表。"
+                : data?.warning || "从 Paseo 获取支持当前思考强度的模型。"
+            }
+            error={save.error?.message || query.error?.message}
+            actionLabel="刷新"
+            disabled={busy}
+            onPress={() => {
+              save.reset();
+              setDraft(undefined);
+              void query.refetch();
+            }}
           />
-        )}
-        <SettingsAction
-          label={query.isFetching ? "正在读取模型…" : "重新加载"}
-          hint={
-            dirty
-              ? "丢弃未保存的选择，重新读取配置和模型列表。"
-              : data?.warning || "从 Paseo 获取支持当前思考强度的模型。"
-          }
-          error={save.error?.message || query.error?.message}
-          actionLabel="刷新"
-          disabled={busy}
-          onPress={() => {
-            save.reset();
-            setDraft(undefined);
-            void query.refetch();
-          }}
-        />
-      </SettingsCard>
-    </SettingsSection>
+        </SettingsCard>
+      </SettingsSection>
+    </>
   );
 }
 
@@ -186,13 +241,29 @@ export default function contribute(client: PluginClientContext) {
   client.addSidebarHeaderItem({
     id: "models",
     title,
-    Component: ({ openScreen, currentScreen }) => (
-      <SidebarRow
-        icon={icon}
-        active={currentScreen?.screenId === "models"}
-        onPress={() => openScreen({ screenId: "models" })}
-      />
-    ),
+    Component: ({ openScreen, currentScreen, theme, host }) => {
+      const sync = useRpc(whiteboardSyncRpc);
+      const cache = useQueryClient();
+      const appearance = theme.appearance;
+      useEffect(() => {
+        if (appearance !== "dark" && appearance !== "light") return;
+        void sync({ appearance })
+          .then((changed) => {
+            if (changed)
+              return cache.invalidateQueries({
+                queryKey: ["paseo-factory-models", host.id],
+              });
+          })
+          .catch(() => {});
+      }, [appearance, host.id, sync, cache]);
+      return (
+        <SidebarRow
+          icon={icon}
+          active={currentScreen?.screenId === "models"}
+          onPress={() => openScreen({ screenId: "models" })}
+        />
+      );
+    },
   });
   return () => {};
 }

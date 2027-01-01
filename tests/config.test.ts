@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, stat, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { configure } from "../server/config";
+import { configure, syncWhiteboard } from "../server/config";
 
 function snapshot(shownModels?: string[]) {
   const entries = ["a", "b", "pi", "disabled"].map((provider) => ({
@@ -97,4 +97,108 @@ test("自动发现 Pi，按展示偏好过滤，保留带斜杠的模型 ID", as
     thinking: "medium",
   });
   assert.equal(models.flash.model, "fast");
+});
+
+test("旧配置默认固定深色，已有浅色保持固定，读取不改写", async (t) => {
+  const { path, config, raw } = await fixture(t);
+  assert.deepEqual((await configure(path, api, {})).whiteboard, {
+    mode: "dark",
+    theme: "dark",
+  });
+  assert.equal(await readFile(path, "utf8"), raw);
+  Object.assign(config.defaults, { whiteboard: { theme: "light" } });
+  const legacy = JSON.stringify(config);
+  await writeFile(path, legacy);
+  assert.deepEqual((await configure(path, api, {})).whiteboard, {
+    mode: "light",
+    theme: "light",
+  });
+  assert.equal(await readFile(path, "utf8"), legacy);
+});
+
+test("单独保存固定主题，保留其他字段和手动备份", async (t) => {
+  const { path, config } = await fixture(t);
+  Object.assign(config.defaults, {
+    whiteboard: { extra: 1, follow_client: true },
+  });
+  await writeFile(path, JSON.stringify(config));
+  for (const theme of ["light", "dark"] as const) {
+    const before = await readFile(path, "utf8");
+    const { version, selected } = await configure(path, api, {});
+    const result = await configure(path, api, {
+      save: { version, selected, whiteboard: theme, clientAppearance: "dark" },
+    });
+    assert.deepEqual(result.whiteboard, { mode: theme, theme });
+    Object.assign(config.defaults, {
+      whiteboard: { extra: 1, theme, follow_client: false },
+    });
+    assert.deepEqual(JSON.parse(await readFile(path, "utf8")), config);
+    assert.equal(await readFile(path + ".before-plugin", "utf8"), before);
+  }
+});
+
+test("跟随模式保存客户端明暗，未知时沿用当前主题或默认深色", async (t) => {
+  const { path, save } = await fixture(t);
+  for (const [clientAppearance, theme] of [
+    [undefined, "dark"],
+    ["light", "light"],
+    [undefined, "light"],
+  ] as const) {
+    const result = await configure(path, api, {
+      save: { ...save, whiteboard: "auto", clientAppearance },
+    });
+    assert.deepEqual(result.whiteboard, { mode: "auto", theme });
+    assert.deepEqual(
+      JSON.parse(await readFile(path, "utf8")).defaults.whiteboard,
+      { theme, follow_client: true },
+    );
+    save.version = result.version;
+  }
+});
+
+test("静默同步只在跟随且明暗改变时写入，保留备份并拒绝过期保存", async (t) => {
+  const { path, save, raw } = await fixture(t);
+  const state = await configure(path, api, {
+    save: { ...save, whiteboard: "auto" },
+  });
+  assert.equal(state.whiteboard?.mode, "auto");
+  const before = await stat(path);
+  await syncWhiteboard(path, "dark");
+  assert.equal((await stat(path)).ino, before.ino);
+  await syncWhiteboard(path, "light");
+  const current = await configure(path, api, {});
+  assert.deepEqual(current.whiteboard, { mode: "auto", theme: "light" });
+  assert.deepEqual(current.selected, save.selected);
+  assert.equal(await readFile(path + ".before-plugin", "utf8"), raw);
+  await assert.rejects(
+    configure(path, api, {
+      save: { ...save, version: state.version, whiteboard: "dark" },
+    }),
+    /已被修改/,
+  );
+});
+
+test("固定模式与缺失文件不触发静默写入", async (t) => {
+  const { path, raw } = await fixture(t);
+  await syncWhiteboard(path, "light");
+  assert.equal(await readFile(path, "utf8"), raw);
+  await rm(path);
+  await syncWhiteboard(path, "light");
+  await assert.rejects(stat(path), { code: "ENOENT" });
+  await assert.rejects(stat(path + ".before-plugin"), { code: "ENOENT" });
+});
+
+test("非法主题和客户端明暗不写入配置", async (t) => {
+  const { path, save, raw } = await fixture(t);
+  await assert.rejects(
+    configure(path, api, {
+      save: { ...save, whiteboard: "system" as never },
+    }),
+  );
+  await assert.rejects(
+    configure(path, api, {
+      save: { ...save, whiteboard: "auto", clientAppearance: "auto" as never },
+    }),
+  );
+  assert.equal(await readFile(path, "utf8"), raw);
 });
