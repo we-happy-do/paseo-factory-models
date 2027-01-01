@@ -24,6 +24,7 @@ async function setupBuild(t: TestContext) {
     "factory-deliver",
     "factory-simplify",
     "factory-retro",
+    "factory-whiteboard",
     "csr-swarm-review",
     "csr-pr-comment-resolver",
     "using-superpowers",
@@ -57,7 +58,15 @@ test("构建递归收集套件文本与执行位，排除依赖、凭据和二�
   const data = JSON.parse(
     await readFile(join(root, "server/skills.json"), "utf8"),
   );
-  assert.ok(data.superpowers);
+  assert.deepEqual(Object.keys(data.core).sort(), [
+    "csr-pr-comment-resolver",
+    "csr-swarm-review",
+    "factory-deliver",
+    "factory-retro",
+    "factory-simplify",
+    "factory-whiteboard",
+  ]);
+  assert.deepEqual(Object.keys(data.superpowers), ["using-superpowers"]);
   const files = data.superpowers["using-superpowers"];
   assert.deepEqual(Object.keys(files).sort(), ["SKILL.md", "scripts/bin/run"]);
   assert.deepEqual(files["scripts/bin/run"], {
@@ -66,7 +75,7 @@ test("构建递归收集套件文本与执行位，排除依赖、凭据和二�
   });
 });
 
-test("默认构建刷新旧版或损坏的快照，复用有效缓存并支持强制刷新", async (t) => {
+async function setupDefaultBuild(t: TestContext) {
   const { root, suite } = await setupBuild(t);
   await copyFile("scripts/build.mjs", join(root, "scripts/build.mjs"));
   // 隔离远程克隆和 CLI 打包，实际运行构建入口和技能打包脚本。
@@ -80,12 +89,38 @@ test("默认构建刷新旧版或损坏的快照，复用有效缓存并支持�
       cwd: root,
       env: { HOME: root, PFM_SUPERPOWERS: suite },
     });
+  return { cache, build };
+}
+
+test("默认构建自动补齐旧五项缓存缺少的 factory-whiteboard", async (t) => {
+  const { cache, build } = await setupDefaultBuild(t);
+  build();
+  const snapshot = JSON.parse(await readFile(cache, "utf8"));
+  const whiteboard = snapshot.core["factory-whiteboard"];
+  assert.ok(whiteboard["SKILL.md"]);
+  delete snapshot.core["factory-whiteboard"];
+  await writeFile(cache, JSON.stringify(snapshot));
+  build();
+  const refreshed = JSON.parse(await readFile(cache, "utf8"));
+  assert.deepEqual(refreshed.core, {
+    ...snapshot.core,
+    "factory-whiteboard": whiteboard,
+  });
+});
+
+test("默认构建刷新旧版或损坏的快照，复用有效缓存并支持强制刷新", async (t) => {
+  const { cache, build } = await setupDefaultBuild(t);
   build();
   const fresh = await readFile(cache, "utf8");
   const { core, superpowers } = JSON.parse(fresh);
-  assert.equal(Object.keys(core).length, 5);
+  assert.equal(Object.keys(core).length, 6);
   assert.ok(superpowers["using-superpowers"]);
+  const extra = { ...core, obsolete: core["factory-deliver"] };
+  const replaced = { ...extra };
+  delete replaced["factory-whiteboard"];
   for (const invalid of [
+    JSON.stringify({ core: replaced, superpowers }),
+    JSON.stringify({ core: extra, superpowers }),
     JSON.stringify(core),
     "{",
     JSON.stringify({ core, superpowers: {} }),

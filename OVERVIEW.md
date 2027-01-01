@@ -8,7 +8,7 @@
 
 安装插件本身不会写入任何技能目录。在「主机命令行工具」手动安装 software-factory 和 code-swarm-review 到 ~/.local/bin。需要 Python 3.10+、Linux 或 macOS 和 Paseo 管理权限。默认使用 ~/.local/share/paseo-factory-models 下的独立离线运行时，不依赖本机源码仓，并保留已有外部命令。首次安装只在缺少配置时创建初始 repos.json（仅存放三档模型等全局默认项），目标项目可通过各自的 .factory/repo.json 免全局登记运行。正式交付还需要 Git、已认证的 gh、Paseo 提供方和项目依赖。用 software-factory doctor 检查。
 
-「Skills 安装范围」默认打开「软件工厂」页签，包含 factory-deliver、factory-simplify、factory-retro、csr-swarm-review、csr-pr-comment-resolver 和两份审查参考文档。「Superpowers」页签提供头脑风暴、测试驱动开发、调试和验证等通用技能。查看状态、安装和卸载都只针对当前页签。切换页签会清空待操作范围并取消卸载确认，已有安装不受影响。
+「Skills 安装范围」默认打开「软件工厂」页签，包含 factory-deliver、factory-simplify、factory-retro、factory-whiteboard（手绘白板图）、csr-swarm-review、csr-pr-comment-resolver 和两份审查参考文档。「Superpowers」页签提供头脑风暴、测试驱动开发、调试和验证等通用技能。查看状态、安装和卸载都只针对当前页签。切换页签会清空待操作范围并取消卸载确认，已有安装不受影响。
 
 勾选一个或多个 Paseo 项目，或单独勾选「全局安装」，核对路径后点击「安装」。例如，先在「Superpowers」页签全局安装到 `~/.agents/skills/`，再到「软件工厂」页签选定项目，安装到各自的 `.agents/skills/`。不会自动写入其他项目或独立 worktree。新会话加载已安装的技能。
 
