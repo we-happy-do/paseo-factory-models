@@ -6,7 +6,7 @@ Paseo 侧栏插件，集中选择软件工厂的 Flash、Pro 和交叉验证模�
 
 需要 Paseo 0.23.1 或更高版本、Node.js 22+、Python 3.10+ 和 Git。完整交付需要已登录的 GitHub CLI 和已配置的 Paseo 提供方。
 
-**软件工厂是独立的私有依赖。** 请先在守护进程所在机器准备已授权的 `~/code/software-factory` Git 仓库，或在守护进程环境中设置 `PASEO_FACTORY_REPO=owner/repo` 并授予 gh 读取权限。CSR 优先读取 `~/code/code-swarm-review`，缺少时使用 gh 临时克隆 [公开源码](https://github.com/we-happy-do/code-swarm-review)。
+安装时优先使用守护进程主机上已有的 `~/code/software-factory` 和 `~/code/code-swarm-review`。缺少时用 Git 临时克隆 [Software Factory](https://github.com/we-happy-do/software-factory) 和 [Code Swarm Review](https://github.com/we-happy-do/code-swarm-review) 的公开源码，无需预先安装两个 CLI。
 
 ```sh
 paseo plugin install git:we-happy-do/paseo-factory-models
@@ -33,4 +33,4 @@ npm test
 paseo plugin install .
 ```
 
-运行包包含授权源码。请勿公开生成的 server/cli.json、server/skills.json 或 npm pack 产物。详见 [使用说明](OVERVIEW.md)。
+本地运行包可能含有个人定制的 Skills。请勿公开生成的 server/cli.json、server/skills.json 或 npm pack 产物。详见 [使用说明](OVERVIEW.md)。
