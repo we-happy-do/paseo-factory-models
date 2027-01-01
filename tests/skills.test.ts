@@ -22,7 +22,7 @@ const superpowers = (
 ) => skills(root, action, undefined, "superpowers");
 
 async function setup(t: import("node:test").TestContext) {
-  const temp = await mkdtemp(join(tmpdir(), "pfm-skills-"));
+  const temp = await mkdtemp(join(tmpdir(), "paseo-software-factory-skills-"));
   t.after(() => rm(temp, { recursive: true, force: true }));
   return join(temp, "skills");
 }
@@ -319,7 +319,7 @@ test("新增文件、修改脚本权限或内容时保留整个技能", async (t
     "using-superpowers",
   ]);
   for (const name of [...core.preserved, ...result.preserved])
-    await lstat(join(root, name, ".paseo-factory-models"));
+    await lstat(join(root, name, ".paseo-software-factory"));
 });
 
 test("删除嵌套目录后仍能读取状态，卸载保留剩余文件", async (t) => {

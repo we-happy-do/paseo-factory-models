@@ -28,7 +28,7 @@ const exists = async (path: string) =>
       throw e;
     },
   );
-const base = ".local/share/paseo-factory-models";
+const base = ".local/share/paseo-software-factory";
 
 export async function runtimeDir(home: string, name: Name, install: boolean) {
   const entry = modules[name] + "/cli.py";
@@ -46,7 +46,7 @@ export async function runtimeDir(home: string, name: Name, install: boolean) {
         await mkdir(dirname(path), { recursive: true });
         await writeFile(path, text, { flag: "wx" });
       }
-      await writeFile(join(stage, ".paseo-factory-models"), runtime[name].rev);
+      await writeFile(join(stage, ".paseo-software-factory"), runtime[name].rev);
       await rename(stage, target);
     } finally {
       await rm(stage, { recursive: true, force: true });
@@ -98,7 +98,7 @@ export async function installKit(
     paths[name] = relative;
     const command = join(bin, name);
     const script = (location: string) =>
-      '#!/bin/sh\n# paseo-factory-models\nexport PYTHONPATH="$HOME/' +
+      '#!/bin/sh\n# paseo-software-factory\nexport PYTHONPATH="$HOME/' +
       location +
       '"\nexec python3 -B -m ' +
       modules[name] +
@@ -159,7 +159,7 @@ export async function installKit(
 // Remove only the unchanged, private snapshot. Never traverse a development checkout.
 async function removeRuntime(home: string, name: Name) {
   const target = join(home, base, name);
-  const marker = ".paseo-factory-models";
+  const marker = ".paseo-software-factory";
   if (!(await exists(target)) || !(await lstat(target)).isDirectory()) return;
   const files: Record<string, string> = JSON.parse(
     gunzipSync(Buffer.from(runtime[name].content, "base64")).toString("utf8"),

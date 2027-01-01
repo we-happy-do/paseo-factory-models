@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { installKit } from "../server/install";
 
 async function sandbox(t: import("node:test").TestContext) {
-  const home = await mkdtemp(join(tmpdir(), "pfm clean "));
+  const home = await mkdtemp(join(tmpdir(), "paseo-software-factory-clean "));
   t.after(() => rm(home, { recursive: true, force: true }));
   return home;
 }
@@ -19,6 +19,10 @@ test("离线安装两个可运行命令，重复安装保留配置", async (t) =
   const result = await installKit(home, "install");
   assert.equal(result.commands.length, 2);
   assert.equal(result.managed.length, 2);
+  for (const name of result.commands) {
+    const runtime = join(home, ".local/share/paseo-software-factory", name);
+    assert.ok(await readFile(join(runtime, ".paseo-software-factory"), "utf8"));
+  }
   const run = (cmd: string, ...args: string[]) =>
     execFileSync(cmd, args, { env, cwd: tmpdir(), encoding: "utf8" });
   assert.match(
@@ -53,7 +57,7 @@ test("离线安装两个可运行命令，重复安装保留配置", async (t) =
     readFile(
       join(
         home,
-        ".local/share/paseo-factory-models/software-factory/factory/cli.py",
+        ".local/share/paseo-software-factory/software-factory/factory/cli.py",
       ),
     ),
     { code: "ENOENT" },
@@ -78,6 +82,7 @@ test("存在本地 ~/code 源码仓时仍使用独立离线运行时", async (t)
   const result = await installKit(home, "install");
   assert.deepEqual(result.commands, ["software-factory", "code-swarm-review"]);
   const shim = await readFile(join(home, ".local/bin/software-factory"), "utf8");
-  assert.match(shim, /\.local\/share\/paseo-factory-models\/software-factory/);
+  assert.match(shim, /^# paseo-software-factory$/m);
+  assert.match(shim, /\.local\/share\/paseo-software-factory\/software-factory/);
   assert.doesNotMatch(shim, /\$HOME\/code\/software-factory/);
 });

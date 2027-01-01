@@ -27,7 +27,7 @@ function snapshot(shownModels?: string[]) {
 }
 const api = snapshot();
 async function fixture(t: import("node:test").TestContext) {
-  const folder = await mkdtemp(join(tmpdir(), "factory-models-"));
+  const folder = await mkdtemp(join(tmpdir(), "paseo-software-factory-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const path = join(folder, "repos.json");
   const runner = {
