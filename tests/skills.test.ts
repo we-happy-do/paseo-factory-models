@@ -27,12 +27,13 @@ async function setup(t: import("node:test").TestContext) {
   return join(temp, "skills");
 }
 
-test("状态只读，离线安装全部五项，重复执行不改写", async (t) => {
+test("状态只读，离线安装全部六项，重复执行不改写", async (t) => {
   const root = await setup(t);
-  assert.equal((await skills(root, "status")).missing.length, 5);
+  assert.equal((await skills(root, "status")).missing.length, 6);
   await assert.rejects(lstat(root), { code: "ENOENT" });
   const installed = await skills(root, "install");
-  assert.equal(installed.ready.length, 5);
+  assert.equal(installed.ready.length, 6);
+  assert.ok(installed.managed.includes("factory-whiteboard"));
   for (const [name, files] of Object.entries(bundle)) {
     for (const [file, content] of Object.entries(files)) {
       assert.equal(await readFile(join(root, name, file), "utf8"), content);
@@ -42,6 +43,10 @@ test("状态只读，离线安装全部五项，重复执行不改写", async (t
   const before = await lstat(ref);
   assert.deepEqual(await skills(root, "install"), installed);
   assert.equal((await lstat(ref)).ino, before.ino);
+  await skills(root, "uninstall");
+  await assert.rejects(lstat(join(root, "factory-whiteboard")), {
+    code: "ENOENT",
+  });
 });
 
 test("同名目录与链接保留，不覆盖用户文件", async (t) => {
@@ -56,7 +61,7 @@ test("同名目录与链接保留，不覆盖用户文件", async (t) => {
     "factory-deliver",
     "factory-retro",
   ]);
-  assert.equal(result.ready.length, 3);
+  assert.equal(result.ready.length, 4);
   assert.equal(await readFile(local, "utf8"), "本地版本");
 });
 import { projectSkills } from "../server/projects";
@@ -89,13 +94,14 @@ test("按已登记项目隔离安装与卸载，保留外部和改动过的技�
   await mkdir(external, { recursive: true });
   const existing = join(external, "SKILL.md");
   await writeFile(existing, bundle["factory-retro"]["SKILL.md"]);
-  assert.equal((await run("one", "install")).managed.length, 4);
-  assert.equal((await run("two", "status")).missing.length, 5);
+  assert.equal((await run("one", "install")).managed.length, 5);
+  assert.equal((await run("two", "status")).missing.length, 6);
   await assert.rejects(lstat(join(home, ".agents")), { code: "ENOENT" });
-  const user = join(root, "factory-simplify/SKILL.md");
+  const user = join(root, "factory-whiteboard/SKILL.md");
   await writeFile(user, "keep");
   const result = await run("one", "uninstall");
-  assert.equal(result.missing.length, 3);
+  assert.equal(result.missing.length, 4);
+  assert.ok(result.preserved.includes("factory-whiteboard"));
   assert.equal(await readFile(user, "utf8"), "keep");
   assert.equal(
     await readFile(existing, "utf8"),
@@ -131,10 +137,10 @@ test("全局必须明确指定，不能与项目混用，读状态和项目操�
         action,
       }),
     );
-  assert.equal((await run("status")).missing.length, 5);
+  assert.equal((await run("status")).missing.length, 6);
   await assert.rejects(lstat(join(home, ".agents")), { code: "ENOENT" });
-  assert.equal((await run("install")).managed.length, 5);
-  assert.equal((await run("uninstall")).missing.length, 5);
+  assert.equal((await run("install")).managed.length, 6);
+  assert.equal((await run("uninstall")).missing.length, 6);
 });
 
 test("已安装计数包含项目定制版本及仓内软链接，卸载仅移除插件副本", async (t) => {
@@ -157,9 +163,9 @@ test("已安装计数包含项目定制版本及仓内软链接，卸载仅移�
   const before = await skills(root, "status");
   assert.equal(before.installed.length, 2);
   const after = await skills(root, "install");
-  assert.equal(after.installed.length, 5);
-  assert.equal(after.managed.length, 3);
-  assert.equal((await skills(root, "status")).installed.length, 5);
+  assert.equal(after.installed.length, 6);
+  assert.equal(after.managed.length, 4);
+  assert.equal((await skills(root, "status")).installed.length, 6);
   assert.equal((await skills(root, "uninstall")).installed.length, 2);
 });
 
@@ -221,8 +227,8 @@ test("全局 Superpowers 和项目软件工厂独立查询、安装和卸载", a
     (await run(global, "superpowers", "install")).managed,
     names,
   );
-  assert.equal((await run(project, "core", "install")).managed.length, 5);
-  assert.equal((await run(global, "core", "status")).missing.length, 5);
+  assert.equal((await run(project, "core", "install")).managed.length, 6);
+  assert.equal((await run(global, "core", "status")).missing.length, 6);
   assert.deepEqual(
     (await run(project, "superpowers", "status")).missing,
     names,
@@ -235,8 +241,8 @@ test("全局 Superpowers 和项目软件工厂独立查询、安装和卸载", a
     (await run(global, "superpowers", "uninstall")).missing,
     names,
   );
-  assert.equal((await run(project, "core", "status")).installed.length, 5);
-  assert.equal((await run(project, "core", "uninstall")).missing.length, 5);
+  assert.equal((await run(project, "core", "status")).installed.length, 6);
+  assert.equal((await run(project, "core", "uninstall")).missing.length, 6);
 });
 
 for (const suite of ["core", "superpowers"] as const) {

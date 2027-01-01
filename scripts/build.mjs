@@ -4,6 +4,8 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { bundleSkills, coreNames } from "./bundle-skills.mjs";
+
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 function validGroup(group, validFile) {
@@ -25,6 +27,8 @@ function hasCurrentSkills() {
     );
     return (
       validGroup(core, (text) => typeof text === "string") &&
+      Object.keys(core).length === coreNames.length &&
+      coreNames.every((name) => Object.hasOwn(core, name)) &&
       superpowers?.["using-superpowers"] &&
       validGroup(
         superpowers,
@@ -96,7 +100,7 @@ if (
       }
     }
     await import("./bundle-cli.mjs");
-    await import("./bundle-skills.mjs");
+    bundleSkills();
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }

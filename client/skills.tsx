@@ -236,7 +236,7 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
           </View>
           <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
             {suite === "core"
-              ? "包含工厂交付、减法审查、复盘和 CSR 审查技能。"
+              ? "包含工厂交付、减法审查、复盘、手绘白板图和 CSR 审查技能。"
               : "包含头脑风暴、TDD、调试和验证等通用方法技能。"}
           </Text>
         </View>
