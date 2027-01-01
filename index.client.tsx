@@ -44,7 +44,7 @@ function ModelScreen({ host, layout, theme }: PluginSurfaceProps) {
                 color: theme.colors.foreground,
               }}
             >
-              工厂模型
+              软件工厂
             </Text>
             <Text
               numberOfLines={1}
@@ -109,7 +109,7 @@ function Form({ hostId }: { hostId: string }) {
   const dirty = roles.some((r) => selected?.[r] !== data?.selected[r]);
   const busy = save.isPending || query.isFetching;
   return (
-    <SettingsSection title="软件工厂 · 默认模型">
+    <SettingsSection title="默认模型">
       <SettingsCard>
         {data &&
           selected &&
@@ -167,7 +167,7 @@ function Form({ hostId }: { hostId: string }) {
 }
 
 export default function contribute(client: PluginClientContext) {
-  const title = "工厂模型";
+  const title = "软件工厂";
   const icon = { svg: factoryIcon };
   client.addScreen({ id: "models", title, Component: ModelScreen });
   client.addSettingsScreen({
