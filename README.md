@@ -1,4 +1,4 @@
-# 软件工厂 · paseo-factory-models
+# 软件工厂 · paseo-software-factory
 
 Paseo 侧栏插件，集中选择软件工厂的 Flash、Pro 和交叉验证模型。候选项跟随 Paseo 的提供方、模型显示偏好和当前思考强度。
 
@@ -9,7 +9,7 @@ Paseo 侧栏插件，集中选择软件工厂的 Flash、Pro 和交叉验证模�
 安装时优先使用守护进程主机上已有的 `~/code/software-factory` 和 `~/code/code-swarm-review`。缺少时用 Git 临时克隆 [Software Factory](https://github.com/we-happy-do/software-factory) 和 [Code Swarm Review](https://github.com/we-happy-do/code-swarm-review) 的公开源码，无需预先安装两个 CLI。
 
 ```sh
-paseo plugin install git:we-happy-do/paseo-factory-models
+paseo plugin install git:we-happy-do/paseo-software-factory
 ```
 
 插件构建时从源码生成仅供本机使用的运行包。Skills 优先使用本机 Home Repo 的共享版本，缺少时使用对应工具仓库的版本。构建不会把技能写入全局目录。请只在可信主机上安装。

@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 async function setupBuild(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), "pfm-build-"));
+  const root = await mkdtemp(join(tmpdir(), "paseo-software-factory-build-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, "server"));
   await mkdir(join(root, "scripts"));
@@ -39,6 +39,7 @@ async function setupBuild(t: TestContext) {
 test("构建递归收集套件文本与执行位，排除依赖、凭据和二进制", async (t) => {
   const { root, script, suite } = await setupBuild(t);
   const dir = join(suite, "using-superpowers/scripts/bin");
+  await writeFile(join(suite, "using-superpowers/.paseo-software-factory"), "managed");
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "run"), "echo ok", { mode: 0o755 });
   await writeFile(join(dir, "binary"), Buffer.from([255]));

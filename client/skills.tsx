@@ -34,7 +34,7 @@ export function SkillInstaller({ hostId, theme }: Props) {
         if (action === "install" && result.configured && appearance)
           await sync({ appearance }).catch(() => {});
         void cache.invalidateQueries({
-          queryKey: ["paseo-factory-models", hostId],
+          queryKey: ["paseo-software-factory", hostId],
         });
       }
     },

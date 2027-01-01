@@ -95,7 +95,7 @@ function Form({
   appearance?: Appearance;
 }) {
   const cache = useQueryClient();
-  const queryKey = ["paseo-factory-models", hostId];
+  const queryKey = ["paseo-software-factory", hostId];
   const request = useRpc(modelsRpc);
   const query = useQuery({
     queryKey,
@@ -251,7 +251,7 @@ export default function contribute(client: PluginClientContext) {
           .then((changed) => {
             if (changed)
               return cache.invalidateQueries({
-                queryKey: ["paseo-factory-models", host.id],
+                queryKey: ["paseo-software-factory", host.id],
               });
           })
           .catch(() => {});

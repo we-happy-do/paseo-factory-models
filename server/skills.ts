@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import bundle from "./skills.json";
 
 type Files = Record<string, { content: string; executable: boolean }>;
-const marker = ".paseo-factory-models";
+const marker = ".paseo-software-factory";
 
 async function inspect(
   dir: string,

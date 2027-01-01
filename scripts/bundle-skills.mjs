@@ -50,7 +50,7 @@ function collect(dir, files, prefix = "") {
       [
         ".git",
         "node_modules",
-        ".paseo-factory-models",
+        ".paseo-software-factory",
         ".config.json",
       ].includes(name) ||
       name.startsWith(".env") ||
