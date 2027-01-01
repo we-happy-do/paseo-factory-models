@@ -101,12 +101,10 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
   const [mode, setMode] = useState<"install" | "uninstall">("install");
   const [confirm, setConfirm] = useState(false);
   const cache = useQueryClient();
-  const [includeSuperpowers, setIncludeSuperpowers] = useState(true);
-  const key = ["factory.scopes", hostId, includeSuperpowers];
+  const [suite, setSuite] = useState<"core" | "superpowers">("core");
+  const key = ["factory.scopes", hostId, suite];
   const target = (id: string) =>
-    id
-      ? { projectId: id, includeSuperpowers }
-      : { global: true as const, includeSuperpowers };
+    id ? { projectId: id, suite } : { global: true as const, suite };
   const query = useQuery({
     queryKey: key,
     retry: false,
@@ -187,43 +185,61 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
   return (
     <SettingsSection title="Skills 安装范围">
       <SettingsCard>
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityLabel="同时安装 Superpowers 技能套件"
-          accessibilityState={{ checked: includeSuperpowers, disabled: busy }}
-          disabled={busy}
-          onPress={() => {
-            setPicked([]);
-            setConfirm(false);
-            change.reset();
-            setIncludeSuperpowers((value) => !value);
-          }}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 12,
-            paddingHorizontal: 16,
-            paddingVertical: 12,
-          }}
-        >
-          <CheckBox theme={theme} checked={includeSuperpowers} />
-          <View style={{ flex: 1, gap: 3 }}>
-            <Text
-              style={{
-                color: colors.foreground,
-                fontSize: 14,
-                fontWeight: "600",
-              }}
-            >
-              同时安装 Superpowers 技能套件
-            </Text>
-            <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
-              含
-              using-superpowers、brainstorming、TDD、调试和验证等技能。保留本地版本。使用其他技能体系时可取消勾选，安装和卸载都只处理
-              5 个自有技能。
-            </Text>
+        <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}>
+          <View
+            accessibilityRole="tablist"
+            style={{
+              flexDirection: "row",
+              backgroundColor: colors.surface2,
+              borderRadius: 9,
+              padding: 3,
+            }}
+          >
+            {(["core", "superpowers"] as const).map((value) => {
+              const selected = suite === value;
+              return (
+                <Pressable
+                  key={value}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected, disabled: busy }}
+                  disabled={busy}
+                  onPress={() => {
+                    if (selected) return;
+                    setPicked([]);
+                    setConfirm(false);
+                    change.reset();
+                    setSuite(value);
+                  }}
+                  style={{
+                    flex: 1,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    minHeight: 36,
+                    borderRadius: 6,
+                    backgroundColor: selected ? colors.accent : "transparent",
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: selected
+                        ? colors.accentForeground
+                        : colors.foreground,
+                      fontSize: 14,
+                      fontWeight: selected ? "600" : "400",
+                    }}
+                  >
+                    {value === "core" ? "软件工厂" : "Superpowers"}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
-        </Pressable>
+          <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
+            {suite === "core"
+              ? "包含工厂交付、减法审查、复盘和 CSR 审查技能。"
+              : "包含头脑风暴、TDD、调试和验证等通用方法技能。"}
+          </Text>
+        </View>
         {rows.map(({ id, label, path, state, error }) => {
           const pending = picked.includes(id);
           const count = state?.installed.length ?? 0;

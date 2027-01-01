@@ -16,8 +16,10 @@ import { skills } from "../server/skills";
 import snapshot from "../server/skills.json";
 
 const bundle = snapshot.core;
-const coreSkills = (root: string, action: "install" | "uninstall" | "status") =>
-  skills(root, action, undefined, false);
+const superpowers = (
+  root: string,
+  action: "install" | "uninstall" | "status",
+) => skills(root, action, undefined, "superpowers");
 
 async function setup(t: import("node:test").TestContext) {
   const temp = await mkdtemp(join(tmpdir(), "pfm-skills-"));
@@ -27,9 +29,9 @@ async function setup(t: import("node:test").TestContext) {
 
 test("状态只读，离线安装全部五项，重复执行不改写", async (t) => {
   const root = await setup(t);
-  assert.equal((await coreSkills(root, "status")).missing.length, 5);
+  assert.equal((await skills(root, "status")).missing.length, 5);
   await assert.rejects(lstat(root), { code: "ENOENT" });
-  const installed = await coreSkills(root, "install");
+  const installed = await skills(root, "install");
   assert.equal(installed.ready.length, 5);
   for (const [name, files] of Object.entries(bundle)) {
     for (const [file, content] of Object.entries(files)) {
@@ -38,7 +40,7 @@ test("状态只读，离线安装全部五项，重复执行不改写", async (t
   }
   const ref = join(root, "csr-swarm-review/references/pass2-adversarial.md");
   const before = await lstat(ref);
-  assert.deepEqual(await coreSkills(root, "install"), installed);
+  assert.deepEqual(await skills(root, "install"), installed);
   assert.equal((await lstat(ref)).ino, before.ino);
 });
 
@@ -49,7 +51,7 @@ test("同名目录与链接保留，不覆盖用户文件", async (t) => {
   const local = join(dir, "SKILL.md");
   await writeFile(local, "本地版本");
   await symlink(dir, join(root, "factory-retro"));
-  const result = await coreSkills(root, "install");
+  const result = await skills(root, "install");
   assert.deepEqual(result.preserved.sort(), [
     "factory-deliver",
     "factory-retro",
@@ -77,7 +79,7 @@ test("按已登记项目隔离安装与卸载，保留外部和改动过的技�
     projectSkills(
       home,
       api,
-      skillsRpc.input.parse({ projectId, action, includeSuperpowers: false }),
+      skillsRpc.input.parse({ projectId, action, suite: "core" }),
     );
   assert.equal(skillsRpc.input.safeParse({ action: "install" }).success, false);
   await assert.rejects(run("unknown", "install"));
@@ -127,7 +129,6 @@ test("全局必须明确指定，不能与项目混用，读状态和项目操�
       skillsRpc.input.parse({
         global: true,
         action,
-        includeSuperpowers: false,
       }),
     );
   assert.equal((await run("status")).missing.length, 5);
@@ -153,58 +154,105 @@ test("已安装计数包含项目定制版本及仓内软链接，卸载仅移�
     bundle["factory-retro"]["SKILL.md"],
   );
   await symlink("../../skills/factory-retro", join(root, "factory-retro"));
-  const before = await coreSkills(root, "status");
+  const before = await skills(root, "status");
   assert.equal(before.installed.length, 2);
-  const after = await coreSkills(root, "install");
+  const after = await skills(root, "install");
   assert.equal(after.installed.length, 5);
   assert.equal(after.managed.length, 3);
-  assert.equal((await coreSkills(root, "status")).installed.length, 5);
-  assert.equal((await coreSkills(root, "uninstall")).installed.length, 2);
+  assert.equal((await skills(root, "status")).installed.length, 5);
+  assert.equal((await skills(root, "uninstall")).installed.length, 2);
 });
 
-test("默认安装完整套件，保留脚本权限并卸载嵌套目录", async (t) => {
+test("单独安装 Superpowers，保留脚本权限并卸载嵌套目录", async (t) => {
   const root = await setup(t);
-  const result = await skills(root, "install");
+  const result = await superpowers(root, "install");
   assert.ok(result.managed.includes("using-superpowers"));
-  assert.ok(result.managed.includes("factory-deliver"));
-  assert.equal(
-    result.managed.length,
-    5 + Object.keys(snapshot.superpowers).length,
-  );
+  await assert.rejects(lstat(join(root, "factory-deliver")), {
+    code: "ENOENT",
+  });
+  assert.deepEqual(result.managed, Object.keys(snapshot.superpowers));
   const script = join(root, "brainstorming/scripts/start-server.sh");
   assert.equal((await lstat(script)).mode & 0o777, 0o755);
   assert.equal(
     await readFile(script, "utf8"),
     snapshot.superpowers.brainstorming["scripts/start-server.sh"].content,
   );
-  assert.deepEqual((await skills(root, "uninstall")).missing, result.managed);
+  assert.deepEqual(
+    (await superpowers(root, "uninstall")).missing,
+    result.managed,
+  );
   await assert.rejects(lstat(join(root, "brainstorming")), { code: "ENOENT" });
 });
 
-test("取消勾选只操作五项，保留之前安装的套件", async (t) => {
+test("套件默认选软件工厂，拒绝未知套件和旧字段", () => {
+  for (const scope of [{ global: true }, { projectId: "one" }]) {
+    const input = { ...scope, action: "install" };
+    assert.equal(skillsRpc.input.parse(input).suite, "core");
+    for (const extra of [{ suite: "all" }, { includeSuperpowers: false }]) {
+      assert.equal(
+        skillsRpc.input.safeParse({ ...input, ...extra }).success,
+        false,
+      );
+    }
+  }
+});
+
+test("全局 Superpowers 和项目软件工厂独立查询、安装和卸载", async (t) => {
   const home = await setup(t);
-  await mkdir(home);
-  const api = {} as Parameters<typeof projectSkills>[1];
-  const run = (action: string, includeSuperpowers: boolean) =>
+  const projectRootPath = join(home, "one");
+  await mkdir(projectRootPath, { recursive: true });
+  const api = {
+    list: async () => ({ projects: [{ projectId: "one", projectRootPath }] }),
+  } as unknown as Parameters<typeof projectSkills>[1];
+  const run = (
+    scope: { global: true } | { projectId: string },
+    suite: "core" | "superpowers",
+    action: "install" | "uninstall" | "status",
+  ) =>
     projectSkills(
       home,
       api,
-      skillsRpc.input.parse({ global: true, action, includeSuperpowers }),
+      skillsRpc.input.parse({ ...scope, suite, action }),
     );
-  const path = join(home, ".agents/skills/using-superpowers/SKILL.md");
-  assert.equal((await run("install", false)).installed.length, 5);
-  await assert.rejects(lstat(path), { code: "ENOENT" });
-  assert.ok((await run("install", true)).managed.includes("using-superpowers"));
-  const before = await lstat(path);
-  assert.equal((await run("status", false)).managed.length, 5);
-  assert.equal((await run("status", false)).total, 5);
-  assert.equal(
-    (await run("status", true)).total,
-    5 + Object.keys(snapshot.superpowers).length,
+  const global = { global: true } as const;
+  const project = { projectId: "one" };
+  const names = Object.keys(snapshot.superpowers);
+  assert.deepEqual(
+    (await run(global, "superpowers", "install")).managed,
+    names,
   );
-  assert.equal((await run("uninstall", false)).missing.length, 5);
-  assert.equal((await lstat(path)).ino, before.ino);
+  assert.equal((await run(project, "core", "install")).managed.length, 5);
+  assert.equal((await run(global, "core", "status")).missing.length, 5);
+  assert.deepEqual(
+    (await run(project, "superpowers", "status")).missing,
+    names,
+  );
+  assert.equal(
+    (await run(global, "superpowers", "status")).total,
+    names.length,
+  );
+  assert.deepEqual(
+    (await run(global, "superpowers", "uninstall")).missing,
+    names,
+  );
+  assert.equal((await run(project, "core", "status")).installed.length, 5);
+  assert.equal((await run(project, "core", "uninstall")).missing.length, 5);
 });
+
+for (const suite of ["core", "superpowers"] as const) {
+  test(`同目录卸载 ${suite} 不改动另一套技能`, async (t) => {
+    const root = await setup(t);
+    const other = suite === "core" ? "superpowers" : "core";
+    const before = await skills(root, "install", undefined, other);
+    const path = join(root, before.managed[0], "SKILL.md");
+    const original = await lstat(path);
+    await skills(root, "install", undefined, suite);
+    const removed = await skills(root, "uninstall", undefined, suite);
+    assert.deepEqual(removed.missing, Object.keys(snapshot[suite]));
+    assert.deepEqual(await skills(root, "status", undefined, other), before);
+    assert.equal((await lstat(path)).ino, original.ino);
+  });
+}
 
 test("外部 Superpowers 本地副本及任意位置的目录链接计入已装，始终保留", async (t) => {
   const root = await setup(t);
@@ -225,7 +273,7 @@ test("外部 Superpowers 本地副本及任意位置的目录链接计入已装�
     "---\nname: using-superpowers\n---\nlocal",
   );
   await symlink(source, link);
-  const initial = await skills(root, "status");
+  const initial = await superpowers(root, "status");
   assert.ok(initial.installed.includes("using-superpowers"));
   for (const [path, file] of Object.entries(
     snapshot.superpowers.brainstorming,
@@ -235,7 +283,7 @@ test("外部 Superpowers 本地副本及任意位置的目录链接计入已装�
     await writeFile(target, file.content);
   }
   for (const action of ["status", "install", "uninstall"] as const) {
-    const result = await skills(root, action);
+    const result = await superpowers(root, action);
     for (const name of ["using-superpowers", "brainstorming"]) {
       assert.ok(result.installed.includes(name));
       assert.ok(result.preserved.includes(name));
@@ -248,6 +296,7 @@ test("外部 Superpowers 本地副本及任意位置的目录链接计入已装�
 
 test("新增文件、修改脚本权限或内容时保留整个技能", async (t) => {
   const root = await setup(t);
+  await superpowers(root, "install");
   await skills(root, "install");
   const extra = join(root, "factory-deliver/local.txt");
   await writeFile(extra, "mine");
@@ -256,22 +305,23 @@ test("新增文件、修改脚本权限或内容时保留整个技能", async (t
   );
   await chmod(join(root, "brainstorming/scripts/start-server.sh"), 0o744);
   await writeFile(join(root, "using-superpowers/SKILL.md"), "mine");
-  const result = await skills(root, "uninstall");
+  const result = await superpowers(root, "uninstall");
+  const core = await skills(root, "uninstall");
+  assert.deepEqual(core.preserved, ["factory-deliver"]);
   assert.deepEqual(result.preserved.sort(), [
     "brainstorming",
-    "factory-deliver",
     "using-superpowers",
   ]);
-  for (const name of result.preserved)
+  for (const name of [...core.preserved, ...result.preserved])
     await lstat(join(root, name, ".paseo-factory-models"));
 });
 
 test("删除嵌套目录后仍能读取状态，卸载保留剩余文件", async (t) => {
   const root = await setup(t);
-  await skills(root, "install");
+  await superpowers(root, "install");
   await rm(join(root, "brainstorming/scripts"), { recursive: true });
   for (const action of ["status", "uninstall"] as const) {
-    const state = await skills(root, action);
+    const state = await superpowers(root, action);
     assert.ok(state.preserved.includes("brainstorming"));
     assert.ok(!state.installed.includes("brainstorming"));
     await lstat(join(root, "brainstorming/SKILL.md"));

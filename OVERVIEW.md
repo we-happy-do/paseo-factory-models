@@ -8,11 +8,13 @@
 
 安装插件本身不会写入任何技能目录。在「主机命令行工具」手动安装 software-factory 和 code-swarm-review 到 ~/.local/bin。需要 Python 3.10+、Linux 或 macOS 和 Paseo 管理权限。默认使用 ~/.local/share/paseo-factory-models 下的独立离线运行时，不依赖本机源码仓，并保留已有外部命令。首次安装只在缺少配置时创建初始 repos.json（仅存放三档模型等全局默认项），目标项目可通过各自的 .factory/repo.json 免全局登记运行。正式交付还需要 Git、已认证的 gh、Paseo 提供方和项目依赖。用 software-factory doctor 检查。
 
-在「Skills 安装范围」勾选一个或多个 Paseo 项目，或勾选「全局安装」，核对路径后点击「安装」。对勾表示装齐，横线表示部分安装，灰色表示外部管理。全局与项目的待操作范围互斥，已有安装状态各自保留。在勾选项目的 .agents/skills/ 或全局 ~/.agents/skills/ 补齐 factory-deliver、factory-simplify、factory-retro、csr-swarm-review、csr-pr-comment-resolver 和两份审查参考文档。不会自动安装到全局、其他项目或独立 worktree。已有同名目录和软链接不覆盖。新会话加载。
+「Skills 安装范围」默认打开「软件工厂」页签，包含 factory-deliver、factory-simplify、factory-retro、csr-swarm-review、csr-pr-comment-resolver 和两份审查参考文档。「Superpowers」页签提供头脑风暴、测试驱动开发、调试和验证等通用技能。查看状态、安装和卸载都只针对当前页签。切换页签会清空待操作范围并取消卸载确认，已有安装不受影响。
 
-「同时安装 Superpowers 技能套件」默认勾选，会一起安装 using-superpowers、brainstorming、测试驱动开发、调试和验证等技能。取消勾选后，状态、安装和卸载都只针对上述 5 个自有技能，不触碰 Superpowers。切换套件会清空待操作范围。已有完整的本地副本和目录软链接计入已装，由外部管理。
+勾选一个或多个 Paseo 项目，或单独勾选「全局安装」，核对路径后点击「安装」。例如，先在「Superpowers」页签全局安装到 `~/.agents/skills/`，再到「软件工厂」页签选定项目，安装到各自的 `.agents/skills/`。不会自动写入其他项目或独立 worktree。新会话加载已安装的技能。
 
-先选择是否包含套件，再取消勾选已安装的项目或全局范围并确认卸载。只移除带插件标记且未修改的技能目录。新增或删除文件、修改内容或更改脚本执行位都会保留整个技能。
+对勾表示装齐，横线表示部分安装，灰色勾选项由外部管理。已有同名目录和软链接不会被覆盖，完整的本地副本和符合条件的目录软链接计入已装。
+
+卸载时切到对应套件页签，取消勾选已安装的项目或全局范围并确认卸载。只移除带插件标记且未修改的技能目录。新增或删除文件、修改内容或更改脚本执行位都会保留整个技能。
 
 CLI 装齐后原按钮切换为「卸载」，6 秒内再次点击确认。卸载 CLI 会影响主机上的所有项目，保留配置、源码仓、外部命令和修改过的运行时。卸载 Paseo 插件前可以先在此页卸载相应内容。
 
