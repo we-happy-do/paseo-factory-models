@@ -4,8 +4,8 @@ import { cliRpc, projectsRpc, skillsRpc } from "./shared/skills";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { configure } from "./server/config";
-import { modelsRpc } from "./shared/models";
+import { configure, syncWhiteboard } from "./server/config";
+import { modelsRpc, whiteboardSyncRpc } from "./shared/models";
 
 export default function contribute(server: PluginServerContext) {
   const path = join(homedir(), ".config/software-factory/repos.json");
@@ -29,15 +29,21 @@ export default function contribute(server: PluginServerContext) {
       projectSkills(homedir(), ctx.paseo.projects, input),
     ),
   );
-  let busy = false;
-  server.handle(modelsRpc, async (input, ctx) => {
-    if (busy) throw Error("正在保存，请稍后重试。");
-    if (input.save) busy = true;
-    try {
-      return await configure(path, ctx.paseo.providers, input);
-    } finally {
-      if (input.save) busy = false;
-    }
+  let pending = Promise.resolve();
+  function serialize<T>(operation: () => Promise<T>) {
+    const result = pending.then(operation);
+    pending = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  }
+  server.handle(modelsRpc, (input, ctx) => {
+    const run = () => configure(path, ctx.paseo.providers, input);
+    return input.save ? serialize(run) : pending.then(run);
   });
+  server.handle(whiteboardSyncRpc, ({ appearance }) =>
+    serialize(() => syncWhiteboard(path, appearance)),
+  );
   return () => {};
 }

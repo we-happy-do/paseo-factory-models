@@ -138,6 +138,7 @@ export async function installKit(
   const config = join(home, ".config/software-factory/repos.json");
   if (install) {
     const defaults = {
+      whiteboard: { theme: "dark", follow_client: true },
       csr: { home: "~/" + paths["code-swarm-review"] },
       runner: { models: { flash: {}, pro: {}, cross_validation: {} } },
     };
