@@ -44,5 +44,6 @@ export async function projectSkills(
     target,
     input.action,
     "~/" + (await runtimeDir(home, "software-factory", false)),
+    input.includeSuperpowers,
   );
 }
