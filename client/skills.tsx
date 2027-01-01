@@ -98,6 +98,7 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
   const list = useRpc(projectsRpc),
     request = useRpc(skillsRpc);
   const [picked, setPicked] = useState<string[]>([]);
+  const [mode, setMode] = useState<"install" | "uninstall">("install");
   const [confirm, setConfirm] = useState(false);
   const cache = useQueryClient();
   const key = ["factory.scopes", hostId];
@@ -134,8 +135,12 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
   const rows = query.data ?? [];
   const selection = rows.filter((r) => picked.includes(r.id));
   const scope = picked.includes("") ? "全局" : `${selection.length} 个项目`;
-  const install = selection.filter((r) => r.state?.missing.length);
-  const remove = selection.filter((r) => r.state?.managed.length);
+  const install =
+    mode === "install" ? selection.filter((r) => r.state?.missing.length) : [];
+  const remove =
+    mode === "uninstall"
+      ? selection.filter((r) => r.state?.managed.length)
+      : [];
   const change = useMutation({
     mutationFn: async (action: "install" | "uninstall") => {
       const failures: string[] = [];
@@ -155,20 +160,24 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
       return { action, failures, count: items.length - failures.length };
     },
     onSettled: () => {
+      setPicked([]);
       setConfirm(false);
       void query.refetch();
     },
   });
   const busy = locked || query.isFetching || change.isPending;
-  const toggle = (id: string) => {
+  const toggle = (id: string, next: "install" | "uninstall") => {
     change.reset();
     setConfirm(false);
+    setMode(next);
     setPicked((prev) =>
-      prev.includes(id)
-        ? prev.filter((x) => x !== id)
-        : id
-          ? [...prev.filter(Boolean), id]
-          : [""],
+      mode !== next
+        ? [id]
+        : prev.includes(id)
+          ? prev.filter((x) => x !== id)
+          : id
+            ? [...prev.filter(Boolean), id]
+            : [""],
     );
   };
   const result = change.data;
@@ -176,15 +185,26 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
     <SettingsSection title="Skills 安装范围">
       <SettingsCard>
         {rows.map(({ id, label, path, state, error }) => {
-          const checked = picked.includes(id);
+          const pending = picked.includes(id);
+          const count = state?.installed.length ?? 0;
+          const checked = pending ? mode === "install" : count === 5;
+          const mixed = !pending && count > 0 && count < 5;
+          const readOnly =
+            !!state && !state.missing.length && !state.managed.length;
+          const disabled = busy || !state || readOnly;
           return (
             <Pressable
               key={id || "global"}
               accessibilityRole="checkbox"
               accessibilityLabel={label}
-              accessibilityState={{ checked, disabled: busy || !state }}
-              disabled={busy || !state}
-              onPress={() => toggle(id)}
+              accessibilityState={{
+                checked: mixed ? "mixed" : checked,
+                disabled,
+              }}
+              disabled={disabled}
+              onPress={() =>
+                toggle(id, state?.missing.length ? "install" : "uninstall")
+              }
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -192,7 +212,7 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
                 paddingHorizontal: 16,
                 minHeight: 46,
                 paddingVertical: 9,
-                backgroundColor: checked ? colors.surface2 : "transparent",
+                backgroundColor: pending ? colors.surface2 : "transparent",
               }}
             >
               <View
@@ -201,16 +221,26 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
                   height: 19,
                   borderRadius: 5,
                   borderWidth: 1.5,
-                  borderColor: checked ? colors.accent : colors.foregroundMuted,
-                  backgroundColor: checked ? colors.accent : "transparent",
+                  borderColor:
+                    checked || mixed
+                      ? readOnly
+                        ? colors.foregroundMuted
+                        : colors.accent
+                      : colors.foregroundMuted,
+                  backgroundColor:
+                    checked || mixed
+                      ? readOnly
+                        ? colors.foregroundMuted
+                        : colors.accent
+                      : "transparent",
                   alignItems: "center",
                   justifyContent: "center",
                 }}
               >
-                {checked && (
+                {(checked || mixed) && (
                   <Icon
-                    name="Check"
-                    color={colors.accentForeground}
+                    name={mixed ? "Minus" : "Check"}
+                    color={readOnly ? colors.surface0 : colors.accentForeground}
                     size={15}
                   />
                 )}
@@ -225,7 +255,7 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
                 >
                   {label}
                 </Text>
-                {(!id || checked) && (
+                {(!id || pending) && (
                   <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
                     {id ? path + "/.agents/skills/" : path + " · 所有项目共享"}
                   </Text>
@@ -235,7 +265,7 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
                     {error}
                   </Text>
                 )}
-                {checked && !!state?.preserved.length && (
+                {(pending || mixed) && !!state?.preserved.length && (
                   <Text style={{ fontSize: 12, color: colors.foregroundMuted }}>
                     保留已有内容：{state.preserved.join("、")}
                   </Text>
@@ -246,12 +276,19 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
                   style={{
                     fontSize: 13,
                     color:
-                      state.ready.length === 5
+                      count === 5
                         ? colors.statusSuccess
                         : colors.foregroundMuted,
                   }}
                 >
-                  {state.ready.length}/5
+                  {pending
+                    ? mode === "install"
+                      ? "待安装 · "
+                      : "待卸载 · "
+                    : readOnly
+                      ? "非插件管理 · "
+                      : ""}
+                  {count}/5
                 </Text>
               )}
             </Pressable>
@@ -262,18 +299,22 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
             query.isError
               ? "无法读取项目"
               : selection.length
-                ? "已选 · " + scope
-                : "勾选一个或多个项目，或单选全局"
+                ? (confirm
+                    ? "确认卸载 · "
+                    : mode === "install"
+                      ? "待安装 · "
+                      : "待卸载 · ") + scope
+                : "勾选安装，取消勾选卸载"
           }
           hint={
-            confirm
-              ? "只卸载所选范围内由插件安装且未修改的 Skills。"
+            remove.length
+              ? "只卸载插件安装且未修改的 Skills。"
               : result
                 ? (result.action === "install" ? "已安装" : "已卸载") +
                   " · " +
                   result.count +
                   " 处"
-                : "右侧为已就绪数量。仅补齐缺少的 Skills。"
+                : "对勾表示已装齐，横线表示部分安装。灰色勾选项由外部管理。"
           }
           error={
             query.error?.message ||
@@ -281,46 +322,25 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
             change.error?.message
           }
           actionLabel={
-            confirm
-              ? "取消"
-              : query.isError || !selection.length
+            busy
+              ? "处理中…"
+              : !selection.length
                 ? "刷新"
-                : change.isPending
-                  ? "处理中…"
-                  : install.length
-                    ? "安装"
-                    : "无需安装"
+                : remove.length
+                  ? confirm
+                    ? "确认卸载"
+                    : "卸载"
+                  : "安装"
           }
           disabled={
-            busy ||
-            (!confirm &&
-              !query.isError &&
-              selection.length > 0 &&
-              !install.length)
+            busy || (!!selection.length && !(install.length || remove.length))
           }
-          onPress={() =>
-            confirm
-              ? setConfirm(false)
-              : query.isError || !selection.length
-                ? void query.refetch()
-                : change.mutate("install")
-          }
+          onPress={() => {
+            if (!selection.length) void query.refetch();
+            else if (remove.length && !confirm) setConfirm(true);
+            else change.mutate(mode);
+          }}
         />
-        {!!remove.length && (
-          <SettingsAction
-            label={
-              "卸载 · " +
-              (picked.includes("")
-                ? "全局"
-                : remove.map((p) => p.label).join("、"))
-            }
-            actionLabel={confirm ? "确认卸载" : "卸载"}
-            disabled={busy}
-            onPress={() =>
-              confirm ? change.mutate("uninstall") : setConfirm(true)
-            }
-          />
-        )}
       </SettingsCard>
     </SettingsSection>
   );

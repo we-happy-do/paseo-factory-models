@@ -118,3 +118,29 @@ test("全局必须明确指定，不能与项目混用，读状态和项目操�
   assert.equal((await run("install")).managed.length, 5);
   assert.equal((await run("uninstall")).missing.length, 5);
 });
+
+test("已安装计数包含项目定制版本及仓内软链接，卸载仅移除插件副本", async (t) => {
+  const project = await setup(t);
+  const root = join(project, ".agents/skills");
+  const name = "factory-deliver";
+  const dir = join(root, name);
+  const source = join(project, "skills/factory-retro");
+  await mkdir(dir, { recursive: true });
+  await mkdir(source, { recursive: true });
+  await writeFile(
+    join(dir, "SKILL.md"),
+    bundle[name]["SKILL.md"] + "\n本地修订",
+  );
+  await writeFile(
+    join(source, "SKILL.md"),
+    bundle["factory-retro"]["SKILL.md"],
+  );
+  await symlink("../../skills/factory-retro", join(root, "factory-retro"));
+  const before = await skills(root, "status");
+  assert.equal(before.installed.length, 2);
+  const after = await skills(root, "install");
+  assert.equal(after.installed.length, 5);
+  assert.equal(after.managed.length, 3);
+  assert.equal((await skills(root, "status")).installed.length, 5);
+  assert.equal((await skills(root, "uninstall")).installed.length, 2);
+});

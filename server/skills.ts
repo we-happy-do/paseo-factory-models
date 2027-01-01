@@ -1,5 +1,6 @@
 import {
   lstat,
+  realpath,
   unlink,
   rmdir,
   mkdir,
@@ -38,17 +39,45 @@ async function inspect(
   return "ready";
 }
 
+// Recognize complete local variants without treating them as owned by the plugin.
+async function localSkill(
+  root: string,
+  name: string,
+  files: Record<string, string>,
+) {
+  const dir = join(root, name);
+  try {
+    const resolved = await realpath(dir);
+    const repoSource = join(dirname(dirname(root)), "skills", name);
+    if (resolved !== dir && resolved !== repoSource) return false;
+    for (const file of Object.keys(files)) {
+      const target = join(resolved, file);
+      if ((await realpath(target)) !== target) return false;
+      const info = await lstat(target);
+      if (!info.isFile() || !info.size) return false;
+    }
+    const text = await readFile(join(resolved, "SKILL.md"), "utf8");
+    const header = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
+    return (
+      header?.match(/^name:[ \t]*["']?([a-z0-9-]+)["']?[ \t]*$/m)?.[1] === name
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function skills(
   root: string,
   action: "status" | "install" | "uninstall",
   factoryPath = "~/code/software-factory",
 ) {
   const result: {
+    installed: string[];
     ready: string[];
     missing: string[];
     preserved: string[];
     managed: string[];
-  } = { managed: [], ready: [], missing: [], preserved: [] };
+  } = { installed: [], managed: [], ready: [], missing: [], preserved: [] };
   for (const [name, original] of Object.entries(bundle)) {
     const files = Object.fromEntries(
       Object.entries(original).map(([file, text]) => [
@@ -95,6 +124,11 @@ export async function skills(
     }
     if (state === "ready" && (await inspect(dir, owned)) === "ready")
       result.managed.push(name);
+    if (
+      state === "ready" ||
+      (state === "preserved" && (await localSkill(root, name, files)))
+    )
+      result.installed.push(name);
     result[state].push(name);
   }
   return result;

@@ -29,6 +29,7 @@ export const skillsRpc = defineRpc({
     z.object({ action, global: z.literal(true) }).strict(),
   ]),
   output: z.object({
+    installed: list,
     ready: list,
     missing: list,
     preserved: list,
