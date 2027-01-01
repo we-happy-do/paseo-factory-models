@@ -1,0 +1,11 @@
+{
+  "workspace_setup": [
+    ["npm", "ci", "--prefer-offline"],
+    ["npm", "run", "bundle"]
+  ],
+  "commands": {
+    "check": ["npm", "run", "check"],
+    "verify": ["npm", "run", "check"]
+  },
+  "ui_evidence": null
+}

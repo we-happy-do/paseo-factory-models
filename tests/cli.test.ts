@@ -65,3 +65,15 @@ test("保留不可用的现有命令并提示", async (t) => {
   await assert.rejects(installKit(home, "install"), /software-factory/);
   assert.equal(await readFile(command, "utf8"), "local");
 });
+test("存在本地 ~/code 源码仓时仍使用独立离线运行时", async (t) => {
+  const home = await sandbox(t);
+  await mkdir(join(home, "code/software-factory/factory"), { recursive: true });
+  await mkdir(join(home, "code/code-swarm-review/core"), { recursive: true });
+  await writeFile(join(home, "code/software-factory/factory/cli.py"), "raise SystemExit(99)\n");
+  await writeFile(join(home, "code/code-swarm-review/core/cli.py"), "raise SystemExit(99)\n");
+  const result = await installKit(home, "install");
+  assert.deepEqual(result.commands, ["software-factory", "code-swarm-review"]);
+  const shim = await readFile(join(home, ".local/bin/software-factory"), "utf8");
+  assert.match(shim, /\.local\/share\/paseo-factory-models\/software-factory/);
+  assert.doesNotMatch(shim, /\$HOME\/code\/software-factory/);
+});

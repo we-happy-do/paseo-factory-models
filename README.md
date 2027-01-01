@@ -20,7 +20,7 @@ paseo plugin install git:we-happy-do/paseo-factory-models
 
 1. 在「主机命令行工具」点击「安装」，为本机补齐命令。已有命令和配置保留。
 2. 在「Skills 安装范围」勾选一个或多个项目，或单独勾选「全局安装」，再点击「安装」。打开页面时按实际安装情况显示，已装齐为对勾，部分安装为横线，未安装为空。灰色勾选项由外部管理。项目写入各自的 `.agents/skills/`，全局写入 `~/.agents/skills/`。
-3. 选择三档模型后保存。首次使用需在 `~/.config/software-factory/repos.json` 登记仓库和校验命令，执行 `software-factory doctor` 核对。
+3. 选择三档模型后保存，执行 `software-factory doctor` 核对。目标项目无需手工写入全局 `repos.json`，在仓库根目录放 `.factory/repo.json` 即可直接交付。
 4. 要移除本插件安装的内容，取消勾选后确认卸载对应 Skills。CLI 装齐后同一个按钮切换为「卸载」，6 秒内再次点击确认。已有同名文件、软链接、修改过的技能和配置均保留。
 
 ## 本地开发
