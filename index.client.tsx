@@ -59,16 +59,24 @@ function ModelScreen({ host, layout, theme }: PluginSurfaceProps) {
           </View>
         </View>
         <Form key={host.id} hostId={host.id} />
-        <SkillInstaller key={"skills-" + host.id} hostId={host.id} />
+        <SkillInstaller
+          theme={theme}
+          key={"skills-" + host.id}
+          hostId={host.id}
+        />
       </View>
     </ScrollView>
   );
 }
-function ModelSettings({ host }: PluginSurfaceProps) {
+function ModelSettings({ host, theme }: PluginSurfaceProps) {
   return (
     <>
       <Form key={host.id} hostId={host.id} />
-      <SkillInstaller key={"skills-" + host.id} hostId={host.id} />
+      <SkillInstaller
+        theme={theme}
+        key={"skills-" + host.id}
+        hostId={host.id}
+      />
     </>
   );
 }

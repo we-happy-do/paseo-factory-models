@@ -93,3 +93,28 @@ test("按已登记项目隔离安装与卸载，保留外部和改动过的技�
   await symlink(home, join(b, ".agents"));
   await assert.rejects(run("two", "install"), /链接/);
 });
+
+test("全局必须明确指定，不能与项目混用，读状态和项目操作不写全局", async (t) => {
+  const home = await setup(t);
+  await mkdir(home);
+  const api = { list: async () => ({ projects: [] }) } as unknown as Parameters<
+    typeof projectSkills
+  >[1];
+  for (const input of [
+    {},
+    { global: false },
+    { global: true, projectId: "one" },
+    { projectId: "" },
+  ]) {
+    assert.equal(
+      skillsRpc.input.safeParse({ ...input, action: "install" }).success,
+      false,
+    );
+  }
+  const run = (action: "install" | "uninstall" | "status") =>
+    projectSkills(home, api, skillsRpc.input.parse({ global: true, action }));
+  assert.equal((await run("status")).missing.length, 5);
+  await assert.rejects(lstat(join(home, ".agents")), { code: "ENOENT" });
+  assert.equal((await run("install")).managed.length, 5);
+  assert.equal((await run("uninstall")).missing.length, 5);
+});

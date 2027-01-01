@@ -18,18 +18,18 @@ export async function projects(api: Projects) {
 export async function projectSkills(
   home: string,
   api: Projects,
-  { projectId, action }: RpcInput<typeof skillsRpc>,
+  input: RpcInput<typeof skillsRpc>,
 ) {
-  const project = (await projects(api)).find((p) => p.id === projectId);
-  if (!project || !isAbsolute(project.path))
-    throw Error("请选择有效的 Paseo 项目。");
-  const root = await realpath(project.path);
-  if (
-    root === (await realpath(home)) ||
-    root === "/" ||
-    !(await lstat(root)).isDirectory()
-  )
-    throw Error("不能将主目录或系统根目录用作项目。");
+  const userRoot = await realpath(home);
+  let root = userRoot;
+  if ("projectId" in input) {
+    const project = (await projects(api)).find((p) => p.id === input.projectId);
+    if (!project || !isAbsolute(project.path))
+      throw Error("请选择有效的 Paseo 项目。");
+    root = await realpath(project.path);
+    if (root === userRoot || root === "/" || !(await lstat(root)).isDirectory())
+      throw Error("不能将主目录或系统根目录用作项目。");
+  } else if (input.global !== true) throw Error("未指定安装范围。");
   const agents = join(root, ".agents");
   const target = join(agents, "skills");
   for (const path of [agents, target]) {
@@ -38,11 +38,11 @@ export async function projectSkills(
       return null;
     });
     if (info && !info.isDirectory())
-      throw Error("项目技能路径包含链接或非目录，已停止。");
+      throw Error("技能路径包含链接或非目录，已停止。");
   }
   return skills(
     target,
-    action,
+    input.action,
     "~/" + (await runtimeDir(home, "software-factory", false)),
   );
 }

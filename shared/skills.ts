@@ -24,7 +24,10 @@ export const projectsRpc = defineRpc({
 export const skillsRpc = defineRpc({
   name: "factory.skills",
   permissions: "daemon.manage",
-  input: z.object({ action, projectId: z.string().min(1) }).strict(),
+  input: z.union([
+    z.object({ action, projectId: z.string().min(1) }).strict(),
+    z.object({ action, global: z.literal(true) }).strict(),
+  ]),
   output: z.object({
     ready: list,
     missing: list,
