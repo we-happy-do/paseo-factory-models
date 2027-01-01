@@ -1,4 +1,0 @@
-{"slice_id":"slice-01","findings":[
-{"temp_id":"S01-01","slice_id":"slice-01","file":"client/skills.tsx","start_line":230,"end_line":233,"severity":"P1","category":"logic","title":"仅剩套件时无法直接卸载","claim":"取消勾选套件并卸载自有技能后，再勾选套件会显示部分安装。因自有技能缺失，点击项目只能安装，用户必须先重装五项才能卸载剩余套件。","trigger_scenario":"全量安装后取消勾选并卸载，再勾选套件，此时 missing 有五项且 managed 含套件，行点击始终选择 install。","evidence_symbols":["SkillScopes","toggle","skills"],"suggested_fix":"当同时存在缺失项和受管项时，提供独立的卸载入口。","diff_scope":"in_diff"},
-{"temp_id":"S01-02","slice_id":"slice-01","file":"server/skills.ts","start_line":104,"end_line":104,"severity":"P1","category":"contract","title":"旧快照导致技能功能失效","claim":"快照从平铺结构改为分组后，默认构建仍只检查两个文件是否存在。旧快照缺少 core，遍历时抛错，所有范围的状态和安装操作都会失败。","trigger_scenario":"已在旧版本执行过 bundle 的工作区更新源码后直接运行 paseo plugin install .，清单调用不带 --refresh 的构建，沿用旧 skills.json。","evidence_symbols":["skills","bundled"],"suggested_fix":"默认构建检查快照分组结构，检测到旧格式时重新打包。","diff_scope":"in_diff"}
-]}
