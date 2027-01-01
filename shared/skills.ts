@@ -21,14 +21,18 @@ export const projectsRpc = defineRpc({
     z.object({ id: z.string(), label: z.string(), path: z.string() }),
   ),
 });
+const includeSuperpowers = z.boolean().optional();
 export const skillsRpc = defineRpc({
   name: "factory.skills",
   permissions: "daemon.manage",
   input: z.union([
-    z.object({ action, projectId: z.string().min(1) }).strict(),
-    z.object({ action, global: z.literal(true) }).strict(),
+    z
+      .object({ action, includeSuperpowers, projectId: z.string().min(1) })
+      .strict(),
+    z.object({ action, includeSuperpowers, global: z.literal(true) }).strict(),
   ]),
   output: z.object({
+    total: z.number().int().positive(),
     installed: list,
     ready: list,
     missing: list,

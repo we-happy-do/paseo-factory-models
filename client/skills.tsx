@@ -101,9 +101,12 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
   const [mode, setMode] = useState<"install" | "uninstall">("install");
   const [confirm, setConfirm] = useState(false);
   const cache = useQueryClient();
-  const key = ["factory.scopes", hostId];
+  const [includeSuperpowers, setIncludeSuperpowers] = useState(true);
+  const key = ["factory.scopes", hostId, includeSuperpowers];
   const target = (id: string) =>
-    id ? { projectId: id } : { global: true as const };
+    id
+      ? { projectId: id, includeSuperpowers }
+      : { global: true as const, includeSuperpowers };
   const query = useQuery({
     queryKey: key,
     retry: false,
@@ -184,11 +187,48 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
   return (
     <SettingsSection title="Skills 安装范围">
       <SettingsCard>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel="同时安装 Superpowers 技能套件"
+          accessibilityState={{ checked: includeSuperpowers, disabled: busy }}
+          disabled={busy}
+          onPress={() => {
+            setPicked([]);
+            setConfirm(false);
+            change.reset();
+            setIncludeSuperpowers((value) => !value);
+          }}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            paddingHorizontal: 16,
+            paddingVertical: 12,
+          }}
+        >
+          <CheckBox theme={theme} checked={includeSuperpowers} />
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text
+              style={{
+                color: colors.foreground,
+                fontSize: 14,
+                fontWeight: "600",
+              }}
+            >
+              同时安装 Superpowers 技能套件
+            </Text>
+            <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
+              含
+              using-superpowers、brainstorming、TDD、调试和验证等技能。保留本地版本。使用其他技能体系时可取消勾选，安装和卸载都只处理
+              5 个自有技能。
+            </Text>
+          </View>
+        </Pressable>
         {rows.map(({ id, label, path, state, error }) => {
           const pending = picked.includes(id);
           const count = state?.installed.length ?? 0;
-          const checked = pending ? mode === "install" : count === 5;
-          const mixed = !pending && count > 0 && count < 5;
+          const checked = pending ? mode === "install" : count === state?.total;
+          const mixed = !pending && count > 0 && count < (state?.total ?? 0);
           const readOnly =
             !!state && !state.missing.length && !state.managed.length;
           const disabled = busy || !state || readOnly;
@@ -215,36 +255,12 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
                 backgroundColor: pending ? colors.surface2 : "transparent",
               }}
             >
-              <View
-                style={{
-                  width: 19,
-                  height: 19,
-                  borderRadius: 5,
-                  borderWidth: 1.5,
-                  borderColor:
-                    checked || mixed
-                      ? readOnly
-                        ? colors.foregroundMuted
-                        : colors.accent
-                      : colors.foregroundMuted,
-                  backgroundColor:
-                    checked || mixed
-                      ? readOnly
-                        ? colors.foregroundMuted
-                        : colors.accent
-                      : "transparent",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                {(checked || mixed) && (
-                  <Icon
-                    name={mixed ? "Minus" : "Check"}
-                    color={readOnly ? colors.surface0 : colors.accentForeground}
-                    size={15}
-                  />
-                )}
-              </View>
+              <CheckBox
+                theme={theme}
+                checked={checked}
+                mixed={mixed}
+                readOnly={readOnly}
+              />
               <View style={{ flex: 1, gap: 3 }}>
                 <Text
                   style={{
@@ -276,7 +292,7 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
                   style={{
                     fontSize: 13,
                     color:
-                      count === 5
+                      count === state?.total
                         ? colors.statusSuccess
                         : colors.foregroundMuted,
                   }}
@@ -288,7 +304,7 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
                     : readOnly
                       ? "非插件管理 · "
                       : ""}
-                  {count}/5
+                  {count}/{state.total}
                 </Text>
               )}
             </Pressable>
@@ -304,7 +320,7 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
                     : mode === "install"
                       ? "待安装 · "
                       : "待卸载 · ") + scope
-                : "勾选安装，取消勾选卸载"
+                : "勾选范围安装，取消勾选范围卸载"
           }
           hint={
             remove.length
@@ -343,5 +359,51 @@ function SkillScopes({ hostId, theme, locked }: Props & { locked: boolean }) {
         />
       </SettingsCard>
     </SettingsSection>
+  );
+}
+
+function CheckBox({
+  theme,
+  checked,
+  mixed = false,
+  readOnly = false,
+}: {
+  theme: PluginTheme;
+  checked: boolean;
+  mixed?: boolean;
+  readOnly?: boolean;
+}) {
+  const colors = theme.colors;
+  return (
+    <View
+      style={{
+        width: 19,
+        height: 19,
+        borderRadius: 5,
+        borderWidth: 1.5,
+        borderColor:
+          checked || mixed
+            ? readOnly
+              ? colors.foregroundMuted
+              : colors.accent
+            : colors.foregroundMuted,
+        backgroundColor:
+          checked || mixed
+            ? readOnly
+              ? colors.foregroundMuted
+              : colors.accent
+            : "transparent",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {(checked || mixed) && (
+        <Icon
+          name={mixed ? "Minus" : "Check"}
+          color={readOnly ? colors.surface0 : colors.accentForeground}
+          size={15}
+        />
+      )}
+    </View>
   );
 }

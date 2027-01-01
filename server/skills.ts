@@ -1,5 +1,7 @@
 import {
   lstat,
+  readdir,
+  chmod,
   realpath,
   unlink,
   rmdir,
@@ -13,9 +15,13 @@ import {
 import { dirname, join } from "node:path";
 import bundle from "./skills.json";
 
+type Files = Record<string, { content: string; executable: boolean }>;
+const marker = ".paseo-factory-models";
+
 async function inspect(
   dir: string,
-  files: Record<string, string>,
+  files: Files,
+  dirs: Set<string>,
 ): Promise<"ready" | "missing" | "preserved"> {
   const stat = await lstat(dir).catch((error) => {
     if (error.code !== "ENOENT") throw error;
@@ -23,33 +29,48 @@ async function inspect(
   });
   if (!stat) return "missing";
   if (!stat.isDirectory()) return "preserved";
-  for (const [file, content] of Object.entries(files)) {
-    const target = join(dir, file);
-    for (const path of new Set([dirname(target), target])) {
-      const info = await lstat(path).catch(() => null);
+  // Check parents before descendants, never traversing a replacement symlink.
+  let seen = 0;
+  const pending = ["."];
+  for (const sub of pending) {
+    for (const entry of await readdir(join(dir, sub), {
+      withFileTypes: true,
+    })) {
+      const file = join(sub, entry.name);
+      if (entry.isDirectory() && dirs.has(file)) {
+        pending.push(file);
+        continue;
+      }
+      if (!entry.isFile() || !Object.hasOwn(files, file)) return "preserved";
+      const target = join(dir, file);
+      const expected = files[file];
+      const mode = (await lstat(target)).mode;
       if (
-        !info ||
-        info.isSymbolicLink() ||
-        (path === target ? !info.isFile() : !info.isDirectory())
+        (expected.executable
+          ? (mode & 0o7777) !== 0o755
+          : (mode & 0o111) !== 0) ||
+        !(await readFile(target)).equals(Buffer.from(expected.content))
       )
         return "preserved";
+      seen++;
     }
-    if ((await readFile(target, "utf8")) !== content) return "preserved";
   }
-  return "ready";
+  return seen === Object.keys(files).length ? "ready" : "preserved";
 }
 
 // Recognize complete local variants without treating them as owned by the plugin.
 async function localSkill(
   root: string,
   name: string,
-  files: Record<string, string>,
+  files: Files,
+  superpower: boolean,
 ) {
   const dir = join(root, name);
   try {
     const resolved = await realpath(dir);
     const repoSource = join(dirname(dirname(root)), "skills", name);
-    if (resolved !== dir && resolved !== repoSource) return false;
+    if (!superpower && resolved !== dir && resolved !== repoSource)
+      return false;
     for (const file of Object.keys(files)) {
       const target = join(resolved, file);
       if ((await realpath(target)) !== target) return false;
@@ -70,6 +91,7 @@ export async function skills(
   root: string,
   action: "status" | "install" | "uninstall",
   factoryPath = "~/code/software-factory",
+  includeSuperpowers = true,
 ) {
   const result: {
     installed: string[];
@@ -78,58 +100,69 @@ export async function skills(
     preserved: string[];
     managed: string[];
   } = { installed: [], managed: [], ready: [], missing: [], preserved: [] };
-  for (const [name, original] of Object.entries(bundle)) {
-    const files = Object.fromEntries(
+  const selected: Record<string, Files> = {};
+  for (const [name, original] of Object.entries(bundle.core)) {
+    selected[name] = Object.fromEntries(
       Object.entries(original).map(([file, text]) => [
         file,
-        text.replaceAll("~/code/software-factory", factoryPath),
+        {
+          content: text.replaceAll("~/code/software-factory", factoryPath),
+          executable: false,
+        },
       ]),
     );
+  }
+  if (includeSuperpowers) Object.assign(selected, bundle.superpowers);
+  for (const [name, files] of Object.entries(selected)) {
     const dir = join(root, name);
-    const marker = ".paseo-factory-models";
-    const owned = { ...files, [marker]: name + "\n" };
-    let state = await inspect(dir, files);
-    if (
-      action === "uninstall" &&
-      state === "ready" &&
-      (await inspect(dir, owned)) === "ready"
-    ) {
-      for (const file of Object.keys(owned)) await unlink(join(dir, file));
-      for (const sub of [
-        ...(Object.keys(files).some((f) => f.startsWith("references/"))
-          ? [join(dir, "references")]
-          : []),
-        dir,
-      ]) {
-        await rmdir(sub).catch((e) => {
-          if (!["ENOENT", "ENOTEMPTY", "ENOTDIR"].includes(e.code)) throw e;
-        });
+    const owned = {
+      ...files,
+      [marker]: { content: name + "\n", executable: false },
+    };
+    const dirs = new Set(["."]);
+    for (const file of Object.keys(files)) {
+      let parent = ".";
+      for (const part of file.split("/").slice(0, -1)) {
+        parent = join(parent, part);
+        dirs.add(parent);
       }
-      state = await inspect(dir, files);
+    }
+    let state = await inspect(dir, owned, dirs);
+    if (action === "uninstall" && state === "ready") {
+      for (const file of Object.keys(owned)) await unlink(join(dir, file));
+      for (const sub of [...dirs].reverse()) await rmdir(join(dir, sub));
+      state = "missing";
     }
     if (action === "install" && state === "missing") {
       await mkdir(root, { recursive: true });
       const stage = await mkdtemp(join(root, ".factory-install-"));
       try {
-        for (const [file, content] of Object.entries(owned)) {
+        for (const [file, { content, executable }] of Object.entries(owned)) {
           const path = join(stage, file);
           await mkdir(dirname(path), { recursive: true });
           await writeFile(path, content, { flag: "wx" });
+          if (executable) await chmod(path, 0o755);
         }
-        if ((await inspect(dir, files)) === "missing") await rename(stage, dir);
+        if ((await inspect(dir, owned, dirs)) === "missing")
+          await rename(stage, dir);
       } finally {
         await rm(stage, { recursive: true, force: true });
       }
-      state = await inspect(dir, files);
+      state = await inspect(dir, owned, dirs);
     }
-    if (state === "ready" && (await inspect(dir, owned)) === "ready")
-      result.managed.push(name);
+    if (state === "ready") result.managed.push(name);
     if (
       state === "ready" ||
-      (state === "preserved" && (await localSkill(root, name, files)))
+      (state === "preserved" &&
+        (await localSkill(
+          root,
+          name,
+          files,
+          Object.hasOwn(bundle.superpowers, name),
+        )))
     )
       result.installed.push(name);
     result[state].push(name);
   }
-  return result;
+  return { ...result, total: Object.keys(selected).length };
 }
