@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
@@ -12,13 +12,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-test("构建递归收集套件文本与执行位，排除依赖、凭据和二进制", async (t) => {
+async function setupBuild(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), "pfm-build-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, "server"));
   await mkdir(join(root, "scripts"));
   const script = join(root, "scripts/bundle-skills.mjs");
   await copyFile("scripts/bundle-skills.mjs", script);
+  const suite = join(root, "code/home_repo/.agents/skills");
   for (const name of [
     "factory-deliver",
     "factory-simplify",
@@ -27,11 +28,16 @@ test("构建递归收集套件文本与执行位，排除依赖、凭据和二�
     "csr-pr-comment-resolver",
     "using-superpowers",
   ]) {
-    const dir = join(root, "skills", name);
+    const dir = join(suite, name);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "SKILL.md"), "---\nname: " + name + "\n---\n");
   }
-  const dir = join(root, "skills/using-superpowers/scripts/bin");
+  return { root, script, suite };
+}
+
+test("构建递归收集套件文本与执行位，排除依赖、凭据和二进制", async (t) => {
+  const { root, script, suite } = await setupBuild(t);
+  const dir = join(suite, "using-superpowers/scripts/bin");
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "run"), "echo ok", { mode: 0o755 });
   await writeFile(join(dir, "binary"), Buffer.from([255]));
@@ -45,7 +51,7 @@ test("构建递归收集套件文本与执行位，排除依赖、凭据和二�
       HOME: root,
       PFM_FACTORY: root,
       PFM_CSR: root,
-      PFM_SUPERPOWERS: join(root, "skills"),
+      PFM_SUPERPOWERS: suite,
     },
   });
   const data = JSON.parse(
@@ -58,4 +64,44 @@ test("构建递归收集套件文本与执行位，排除依赖、凭据和二�
     content: "echo ok",
     executable: true,
   });
+});
+
+test("默认构建刷新旧版或损坏的快照，复用有效缓存并支持强制刷新", async (t) => {
+  const { root, suite } = await setupBuild(t);
+  await copyFile("scripts/build.mjs", join(root, "scripts/build.mjs"));
+  // 隔离远程克隆和 CLI 打包，实际运行构建入口和技能打包脚本。
+  for (const repo of ["software-factory", "code-swarm-review"])
+    await mkdir(join(root, "code", repo, ".git"), { recursive: true });
+  await writeFile(join(root, "scripts/bundle-cli.mjs"), "");
+  await writeFile(join(root, "server/cli.json"), "{}");
+  const cache = join(root, "server/skills.json");
+  const build = (...args: string[]) =>
+    execFileSync(process.execPath, ["scripts/build.mjs", ...args], {
+      cwd: root,
+      env: { HOME: root, PFM_SUPERPOWERS: suite },
+    });
+  build();
+  const fresh = await readFile(cache, "utf8");
+  const { core, superpowers } = JSON.parse(fresh);
+  assert.equal(Object.keys(core).length, 5);
+  assert.ok(superpowers["using-superpowers"]);
+  for (const invalid of [
+    JSON.stringify(core),
+    "{",
+    JSON.stringify({ core, superpowers: {} }),
+    JSON.stringify({ core: [], superpowers }),
+    JSON.stringify({
+      core,
+      superpowers: { "using-superpowers": core["factory-deliver"] },
+    }),
+  ]) {
+    await writeFile(cache, invalid);
+    build();
+    assert.equal(await readFile(cache, "utf8"), fresh);
+  }
+  await writeFile(cache, fresh + "\n");
+  build();
+  assert.equal(await readFile(cache, "utf8"), fresh + "\n");
+  build("--refresh");
+  assert.equal(await readFile(cache, "utf8"), fresh);
 });

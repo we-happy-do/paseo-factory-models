@@ -1,0 +1,35 @@
+{
+  "verdicts": [
+    {
+      "temp_id": "S01-01",
+      "verdict": "CONFIRMED",
+      "severity": "P2",
+      "reason_code": null,
+      "rationale": "全量安装后只卸载自有技能，再勾选套件时，skills 返回 5 个 missing 和受管套件。SkillScopes 切换时清空选择，行点击因 missing 非空只能进入 install，remove 为空。可先补装再卸载，影响限于额外安装步骤。",
+      "refined_suggested_fix": "对同时有 missing 和 managed 的范围提供独立卸载入口，复用 toggle(id, \"uninstall\") 和现有确认流程。"
+    },
+    {
+      "temp_id": "S01-02",
+      "verdict": "CONFIRMED",
+      "severity": "P1",
+      "reason_code": null,
+      "rationale": "旧版 bundle[name] 生成平铺快照。已有两份快照的工作区升级后执行默认构建，paseo-plugin.json 未传 --refresh，scripts/build.mjs 的 bundled 只检查存在性，旧快照被复用。skills 在分派动作前即对 undefined 执行 Object.entries(bundle.core)，导致所有范围的查询、安装和卸载均失败。",
+      "refined_suggested_fix": "在 scripts/build.mjs 检查缓存的 skills.json 能否解析并包含有效的 core 与 superpowers 分组，旧格式或解析失败时进入现有刷新流程，保留 --refresh 强制刷新行为。"
+    },
+    {
+      "temp_id": "S03-01",
+      "verdict": "CONFIRMED",
+      "severity": "P2",
+      "reason_code": null,
+      "rationale": "scripts/bundle-skills.mjs 的 collect 按 statSync(path).mode 记录执行位，未限定脚本必须可执行。PFM_SUPERPOWERS 指向脚本为 0644 的完整源码时，skills 按 executable=false 跳过 chmod，tests/skills.test.ts 仍要求 0755，导致合法快照校验失败。"
+    },
+    {
+      "temp_id": "S04-01",
+      "verdict": "CONFIRMED",
+      "severity": "P2",
+      "reason_code": null,
+      "rationale": "server/skills.ts 的 localSkill 对自有技能要求 resolved 等于 dir 或 repoSource。项目 factory-retro 链到全局完整副本时会被保留但不计入 installed，其余四项装齐后仍显示部分安装，与 README 和 OVERVIEW 的链接计数说明冲突。"
+    }
+  ],
+  "prior_updates": {}
+}

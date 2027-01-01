@@ -1,0 +1,18 @@
+{
+  "slice_id":"slice-03",
+  "findings":[{
+    "temp_id":"S03-01",
+    "slice_id":"slice-03",
+    "file":"tests/skills.test.ts",
+    "start_line":174,
+    "end_line":178,
+    "severity":"P2",
+    "category":"test-isolation",
+    "title":"权限测试依赖本机套件版本",
+    "claim":"测试直接用可变的构建快照，假定特定脚本存在且必为可执行。合法本地套件若未保留执行位，安装按快照正确还原仍会导致校验失败。",
+    "trigger_scenario":"用 PFM_SUPERPOWERS 指向含完整技能但解压后 start-server.sh 为 0644 的源码目录，打包记录 executable=false，运行 npm run check 时断言要求 0755。",
+    "evidence_symbols":["snapshot.superpowers.brainstorming","collect","skills"],
+    "suggested_fix":"用固定的测试套件快照提供带执行位的嵌套脚本，隔离本机源码差异。",
+    "diff_scope":"in_diff"
+  }]
+}

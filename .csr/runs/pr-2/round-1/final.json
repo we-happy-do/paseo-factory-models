@@ -1,0 +1,176 @@
+{
+  "round": 1,
+  "mode": "FULL",
+  "risk_level": "HIGH",
+  "strictness": 2,
+  "changed_paths": [
+    "OVERVIEW.md",
+    "README.md",
+    "client/skills.tsx",
+    "scripts/build.mjs",
+    "scripts/bundle-skills.mjs",
+    "server/projects.ts",
+    "server/skills.ts",
+    "shared/skills.ts",
+    "tests/bundle.test.ts",
+    "tests/skills.test.ts"
+  ],
+  "findings": [
+    {
+      "id": "F-001",
+      "fp": "6fdb19bff854",
+      "file": "client/skills.tsx",
+      "start_line": 230,
+      "end_line": 233,
+      "severity": "P2",
+      "category": "logic",
+      "title": "仅剩套件时无法直接卸载",
+      "claim": "取消勾选套件并卸载自有技能后，再勾选套件会显示部分安装。因自有技能缺失，点击项目只能安装，用户必须先重装五项才能卸载剩余套件。",
+      "diff_scope": "in_diff",
+      "status": "open",
+      "round_introduced": 1,
+      "suggested_fix": "对同时有 missing 和 managed 的范围提供独立卸载入口，复用 toggle(id, \"uninstall\") 和现有确认流程。",
+      "suggested_fix_code": null,
+      "comment_url": null,
+      "dismissal_reason": null,
+      "related_locations": []
+    },
+    {
+      "id": "F-002",
+      "fp": "f9070ef57704",
+      "file": "server/skills.ts",
+      "start_line": 104,
+      "end_line": 104,
+      "severity": "P1",
+      "category": "contract",
+      "title": "旧快照导致技能功能失效",
+      "claim": "快照从平铺结构改为分组后，默认构建仍只检查两个文件是否存在。旧快照缺少 core，遍历时抛错，所有范围的状态和安装操作都会失败。",
+      "diff_scope": "in_diff",
+      "status": "open",
+      "round_introduced": 1,
+      "suggested_fix": "在 scripts/build.mjs 检查缓存的 skills.json 能否解析并包含有效的 core 与 superpowers 分组，旧格式或解析失败时进入现有刷新流程，保留 --refresh 强制刷新行为。",
+      "suggested_fix_code": null,
+      "comment_url": null,
+      "dismissal_reason": null,
+      "related_locations": []
+    },
+    {
+      "id": "F-003",
+      "fp": "9120b4a32cc4",
+      "file": "tests/skills.test.ts",
+      "start_line": 174,
+      "end_line": 178,
+      "severity": "P2",
+      "category": "test-isolation",
+      "title": "权限测试依赖本机套件版本",
+      "claim": "测试直接用可变的构建快照，假定特定脚本存在且必为可执行。合法本地套件若未保留执行位，安装按快照正确还原仍会导致校验失败。",
+      "diff_scope": "in_diff",
+      "status": "open",
+      "round_introduced": 1,
+      "suggested_fix": "用固定的测试套件快照提供带执行位的嵌套脚本，隔离本机源码差异。",
+      "suggested_fix_code": null,
+      "comment_url": null,
+      "dismissal_reason": null,
+      "related_locations": []
+    },
+    {
+      "id": "F-004",
+      "fp": "9c4226849e4a",
+      "file": "README.md",
+      "start_line": 26,
+      "end_line": 26,
+      "severity": "P2",
+      "category": "contract",
+      "title": "高估软链接安装计数",
+      "claim": "文档称完整目录软链接计入已装，但自有技能只认可指向仓内 skills/ 对应目录的链接。指向全局副本的链接会被保留，项目仍显示部分安装。",
+      "diff_scope": "in_diff",
+      "status": "open",
+      "round_introduced": 1,
+      "suggested_fix": "在 README 和 OVERVIEW 区分套件与自有技能的链接计数条件。",
+      "suggested_fix_code": null,
+      "comment_url": null,
+      "dismissal_reason": null,
+      "related_locations": []
+    }
+  ],
+  "validated_verdicts": [
+    {
+      "temp_id": "S01-01",
+      "verdict": "CONFIRMED",
+      "severity": "P2",
+      "reason_code": null,
+      "rationale": "全量安装后只卸载自有技能，再勾选套件时，skills 返回 5 个 missing 和受管套件。SkillScopes 切换时清空选择，行点击因 missing 非空只能进入 install，remove 为空。可先补装再卸载，影响限于额外安装步骤。",
+      "fp": "6fdb19bff854",
+      "finding_id": "F-001",
+      "merged_into": null,
+      "refined_suggested_fix": "对同时有 missing 和 managed 的范围提供独立卸载入口，复用 toggle(id, \"uninstall\") 和现有确认流程。",
+      "drop_suggested_fix_code": false,
+      "trigger_source_symbol": null
+    },
+    {
+      "temp_id": "S01-02",
+      "verdict": "CONFIRMED",
+      "severity": "P1",
+      "reason_code": null,
+      "rationale": "旧版 bundle[name] 生成平铺快照。已有两份快照的工作区升级后执行默认构建，paseo-plugin.json 未传 --refresh，scripts/build.mjs 的 bundled 只检查存在性，旧快照被复用。skills 在分派动作前即对 undefined 执行 Object.entries(bundle.core)，导致所有范围的查询、安装和卸载均失败。",
+      "fp": "f9070ef57704",
+      "finding_id": "F-002",
+      "merged_into": null,
+      "refined_suggested_fix": "在 scripts/build.mjs 检查缓存的 skills.json 能否解析并包含有效的 core 与 superpowers 分组，旧格式或解析失败时进入现有刷新流程，保留 --refresh 强制刷新行为。",
+      "drop_suggested_fix_code": false,
+      "trigger_source_symbol": null
+    },
+    {
+      "temp_id": "S03-01",
+      "verdict": "CONFIRMED",
+      "severity": "P2",
+      "reason_code": null,
+      "rationale": "scripts/bundle-skills.mjs 的 collect 按 statSync(path).mode 记录执行位，未限定脚本必须可执行。PFM_SUPERPOWERS 指向脚本为 0644 的完整源码时，skills 按 executable=false 跳过 chmod，tests/skills.test.ts 仍要求 0755，导致合法快照校验失败。",
+      "fp": "9120b4a32cc4",
+      "finding_id": "F-003",
+      "merged_into": null,
+      "refined_suggested_fix": null,
+      "drop_suggested_fix_code": false,
+      "trigger_source_symbol": null
+    },
+    {
+      "temp_id": "S04-01",
+      "verdict": "CONFIRMED",
+      "severity": "P2",
+      "reason_code": null,
+      "rationale": "server/skills.ts 的 localSkill 对自有技能要求 resolved 等于 dir 或 repoSource。项目 factory-retro 链到全局完整副本时会被保留但不计入 installed，其余四项装齐后仍显示部分安装，与 README 和 OVERVIEW 的链接计数说明冲突。",
+      "fp": "9c4226849e4a",
+      "finding_id": "F-004",
+      "merged_into": null,
+      "refined_suggested_fix": null,
+      "drop_suggested_fix_code": false,
+      "trigger_source_symbol": null
+    }
+  ],
+  "new_finding_ids": [
+    "F-001",
+    "F-002",
+    "F-003",
+    "F-004"
+  ],
+  "prior_updates": {},
+  "score_result": {
+    "score": 3,
+    "verdict": "Implementation issues — address feedback first",
+    "merge_allowed": false,
+    "blocking_counts": {
+      "P0": 0,
+      "P1": 1,
+      "P2": 0
+    },
+    "advisory_count": 3
+  },
+  "auto_approve": {
+    "should_approve": false,
+    "reasons": [
+      "confidence score is 3/5 (requires 5/5)"
+    ]
+  },
+  "pass1_count": 4,
+  "deduped_pass1_count": 4
+}

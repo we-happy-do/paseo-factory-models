@@ -1,0 +1,57 @@
+base: 278ffbc21fa2ff6b6a6675b6df6fb103f5b44052
+merge_base: 278ffbc21fa2ff6b6a6675b6df6fb103f5b44052
+direction: inbound
+edge_types: CALLS
+fixpoint: false
+changed_total: 13
+changed_returned: 13
+changed_has_more: false
+changed_files: 13  (cols: path)
+  .csr/runs/pr-2/round-1/full.diff
+  .csr/runs/pr-2/round-1/impact.json
+  .csr/runs/pr-2/round-1/preflight.json
+  OVERVIEW.md
+  README.md
+  client/skills.tsx
+  scripts/build.mjs
+  scripts/bundle-skills.mjs
+  server/projects.ts
+  server/skills.ts
+  shared/skills.ts
+  tests/bundle.test.ts
+  tests/skills.test.ts
+seed_symbols: 90
+impacted_total: 9
+impacted_total_relation: eq
+impacted_shown: 9
+impacted_refs: 6  (cols: id prefix)
+  0 factory-20270101-082320-feat-skills-add-opt-out-3fe6.
+  1 factory-20270101-082320-feat-skills-add-opt-out-3fe6.client.skills.
+  2 factory-20270101-082320-feat-skills-add-opt-out-3fe6.scripts.
+  3 factory-20270101-082320-feat-skills-add-opt-out-3fe6.client.skills.SkillInstaller
+  4 factory-20270101-082320-feat-skills-add-opt-out-3fe6.index.
+  5 client/skills.tsx
+impacted_ref_rule: @N+suffix=prefix+suffix
+impacted: 9  (cols: qn label file hop via_qn via_edge)
+  @3+ Function @5+ 1 @1+SkillScopes CALLS
+  @1+mutationFn Function @5+ 1 @1+target CALLS
+  @1+queryFn Function @5+ 1 @1+target CALLS
+  @4+client.ModelScreen Function index.client.tsx 2 @3+ CALLS
+  @4+client.ModelSettings Function index.client.tsx 2 @3+ CALLS
+  @4+server.contribute Function index.server.ts 1 @0+server.projects.projectSkills CALLS
+  @2+build Module scripts/build.mjs 1 @2+build.source CALLS
+  @2+bundle-skills Module scripts/bundle-skills.mjs 1 @2+bundle-skills.collect CALLS
+  @0+tests.skills.test Module tests/skills.test.ts 1 @0+server.skills.skills CALLS
+impacted_has_more: false
+module_total: 6
+module_total_relation: eq
+module_returned: 6
+module_has_more: false
+impacted_modules: 6  (cols: module count)
+  client/skills.tsx 3
+  index.server.ts 1
+  scripts/build.mjs 1
+  scripts/bundle-skills.mjs 1
+  tests/skills.test.ts 1
+  index.client.tsx 2
+

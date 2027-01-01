@@ -1,0 +1,18 @@
+rows: 11  (cols: a.file_path b.file_path "COUNT(r)")
+  client/skills.tsx shared/skills.ts "1"
+  index.client.tsx client/skills.tsx "2"
+  index.server.ts server/install.ts "1"
+  index.server.ts server/projects.ts "2"
+  index.server.ts server/config.ts "1"
+  server/projects.ts server/skills.ts "1"
+  server/projects.ts server/install.ts "1"
+  tests/cli.test.ts server/install.ts "1"
+  tests/config.test.ts server/config.ts "2"
+  tests/skills.test.ts server/skills.ts "2"
+  tests/skills.test.ts server/projects.ts "1"
+returned: 11
+total: 11
+total_relation: eq
+has_more: false
+truncated: false
+

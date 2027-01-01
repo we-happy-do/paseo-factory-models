@@ -1,14 +1,48 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const bundled = ["cli", "skills"].every((name) =>
-  existsSync(join(root, "server", name + ".json")),
-);
-if (!bundled || process.argv.includes("--refresh")) {
+
+function validGroup(group, validFile) {
+  return (
+    group &&
+    typeof group === "object" &&
+    !Array.isArray(group) &&
+    Object.keys(group).length > 0 &&
+    Object.values(group).every(
+      (files) => files?.["SKILL.md"] && Object.values(files).every(validFile),
+    )
+  );
+}
+
+function hasCurrentSkills() {
+  try {
+    const { core, superpowers } = JSON.parse(
+      readFileSync(join(root, "server/skills.json"), "utf8"),
+    );
+    return (
+      validGroup(core, (text) => typeof text === "string") &&
+      superpowers?.["using-superpowers"] &&
+      validGroup(
+        superpowers,
+        (file) =>
+          typeof file?.content === "string" &&
+          typeof file.executable === "boolean",
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
+if (
+  process.argv.includes("--refresh") ||
+  !existsSync(join(root, "server/cli.json")) ||
+  !hasCurrentSkills()
+) {
   const temp = mkdtempSync(join(tmpdir(), "paseo-factory-build-"));
   try {
     const code = join(homedir(), "code");
