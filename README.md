@@ -1,4 +1,4 @@
-# 工厂模型 · Paseo Factory Models
+# 软件工厂 · paseo-factory-models
 
 Paseo 侧栏插件，集中选择软件工厂的 Flash、Pro 和交叉验证模型。候选项跟随 Paseo 的提供方、模型显示偏好和当前思考强度。
 
@@ -18,7 +18,7 @@ paseo plugin install git:we-happy-do/paseo-factory-models
 
 ## 使用
 
-打开侧栏的「工厂模型」，或在命令中心搜索同名入口。
+打开侧栏的「软件工厂」，或在命令中心搜索同名入口。
 
 1. 在「主机命令行工具」点击「安装」，为本机补齐命令。已有命令和配置保留。
 2. 在「Skills 安装范围」默认勾选「同时安装 Superpowers 技能套件」。使用 MattSkills 等其他体系时可取消勾选，安装和卸载都只处理 5 个工厂和 CSR 技能。勾选一个或多个项目，或单独勾选「全局安装」，再点击「安装」。打开页面时按实际安装情况显示，已装齐为对勾，部分安装为横线，未安装为空。灰色勾选项由外部管理。项目写入各自的 `.agents/skills/`，全局写入 `~/.agents/skills/`。

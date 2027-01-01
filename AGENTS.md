@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本仓是 Paseo 侧栏插件 **工厂模型（`paseo-factory-models`）**，负责配置 `software-factory` 的三档模型，以及在守护进程主机上安装/卸载离线版 `software-factory` / `code-swarm-review` CLI 与共享 Skills。
+本仓是 Paseo 侧栏插件 **软件工厂（`paseo-factory-models`）**，负责配置 `software-factory` 的三档模型，以及在守护进程主机上安装/卸载离线版 `software-factory` / `code-swarm-review` CLI 与共享 Skills。
 
 ## 开发与校验
 

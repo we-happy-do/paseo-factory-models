@@ -1,6 +1,6 @@
 {
   "id": "paseo-factory-models",
-  "name": "工厂模型",
+  "name": "软件工厂",
   "icon": "assets/icon.png",
   "requirements": {
     "paseo": ">=0.23.1"
