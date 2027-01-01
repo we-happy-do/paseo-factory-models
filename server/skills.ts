@@ -91,7 +91,7 @@ export async function skills(
   root: string,
   action: "status" | "install" | "uninstall",
   factoryPath = "~/code/software-factory",
-  includeSuperpowers = true,
+  suite: "core" | "superpowers" = "core",
 ) {
   const result: {
     installed: string[];
@@ -101,18 +101,21 @@ export async function skills(
     managed: string[];
   } = { installed: [], managed: [], ready: [], missing: [], preserved: [] };
   const selected: Record<string, Files> = {};
-  for (const [name, original] of Object.entries(bundle.core)) {
-    selected[name] = Object.fromEntries(
-      Object.entries(original).map(([file, text]) => [
-        file,
-        {
-          content: text.replaceAll("~/code/software-factory", factoryPath),
-          executable: false,
-        },
-      ]),
-    );
+  if (suite === "superpowers") {
+    Object.assign(selected, bundle.superpowers);
+  } else {
+    for (const [name, original] of Object.entries(bundle.core)) {
+      selected[name] = Object.fromEntries(
+        Object.entries(original).map(([file, text]) => [
+          file,
+          {
+            content: text.replaceAll("~/code/software-factory", factoryPath),
+            executable: false,
+          },
+        ]),
+      );
+    }
   }
-  if (includeSuperpowers) Object.assign(selected, bundle.superpowers);
   for (const [name, files] of Object.entries(selected)) {
     const dir = join(root, name);
     const owned = {
@@ -154,12 +157,7 @@ export async function skills(
     if (
       state === "ready" ||
       (state === "preserved" &&
-        (await localSkill(
-          root,
-          name,
-          files,
-          Object.hasOwn(bundle.superpowers, name),
-        )))
+        (await localSkill(root, name, files, suite === "superpowers")))
     )
       result.installed.push(name);
     result[state].push(name);
