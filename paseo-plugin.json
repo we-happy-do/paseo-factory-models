@@ -1,0 +1,14 @@
+{
+  "id": "paseo-factory-models",
+  "name": "工厂模型",
+  "icon": "assets/icon.png",
+  "requirements": {
+    "paseo": ">=0.23.1"
+  },
+  "build": [
+    [
+      "node",
+      "scripts/build.mjs"
+    ]
+  ]
+}
