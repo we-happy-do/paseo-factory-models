@@ -6,7 +6,7 @@
 
 ## 主机 CLI 和 Skills
 
-安装插件本身不会写入任何技能目录。在「主机命令行工具」手动安装 software-factory 和 code-swarm-review 到 ~/.local/bin。需要 Python 3.10+、Linux 或 macOS 和 Paseo 管理权限。复用已有命令和 ~/code 下的源码仓；缺少源码时使用 ~/.local/share/paseo-factory-models 下的离线运行时。首次安装只在缺少配置时创建空白 repos.json，请登记项目并选择模型。正式交付还需要 Git、已认证的 gh、Paseo 提供方和项目依赖。用 software-factory doctor 检查。
+安装插件本身不会写入任何技能目录。在「主机命令行工具」手动安装 software-factory 和 code-swarm-review 到 ~/.local/bin。需要 Python 3.10+、Linux 或 macOS 和 Paseo 管理权限。默认使用 ~/.local/share/paseo-factory-models 下的独立离线运行时，不依赖本机源码仓，并保留已有外部命令。首次安装只在缺少配置时创建初始 repos.json（仅存放三档模型等全局默认项），目标项目可通过各自的 .factory/repo.json 免全局登记运行。正式交付还需要 Git、已认证的 gh、Paseo 提供方和项目依赖。用 software-factory doctor 检查。
 
 在「Skills 安装范围」勾选一个或多个 Paseo 项目，或勾选「全局安装」，核对路径后点击「安装」。对勾表示装齐，横线表示部分安装，灰色表示外部管理。全局与项目的待操作范围互斥，已有安装状态各自保留。在勾选项目的 .agents/skills/ 或全局 ~/.agents/skills/ 补齐 factory-deliver、factory-simplify、factory-retro、csr-swarm-review、csr-pr-comment-resolver 和两份审查参考文档。不会自动安装到全局、其他项目或独立 worktree。已有同名目录和软链接不覆盖。新会话加载。
 

@@ -19,6 +19,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
+    "check": "npm run typecheck && npm test",
     "bundle": "node scripts/build.mjs --refresh"
   },
   "devDependencies": {

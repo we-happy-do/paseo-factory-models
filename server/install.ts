@@ -32,8 +32,6 @@ const base = ".local/share/paseo-factory-models";
 
 export async function runtimeDir(home: string, name: Name, install: boolean) {
   const entry = modules[name] + "/cli.py";
-  const checkout = "code/" + name;
-  if (await exists(join(home, checkout, entry))) return checkout;
   const relative = base + "/" + name;
   const target = join(home, relative);
   if (install && !(await exists(target))) {
