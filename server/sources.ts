@@ -29,15 +29,29 @@ export type ResolvedSource = {
 
 async function readReposConfig(home: string): Promise<Record<string, unknown>> {
   const path = join(home, ".config/software-factory/repos.json");
+  let raw: string;
   try {
-    const raw = await readFile(path, "utf8");
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
+    raw = await readFile(path, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw new Error(
+      `无法读取 ~/.config/software-factory/repos.json：${e instanceof Error ? e.message : String(e)}`,
+    );
   }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(
+      "~/.config/software-factory/repos.json 解析失败（JSON 格式无效），已停止操作以保留现场。",
+    );
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(
+      "~/.config/software-factory/repos.json 格式无效（根节点须为 JSON 对象），已停止操作以保留现场。",
+    );
+  }
+  return parsed as Record<string, unknown>;
 }
 
 function getConfiguredHome(

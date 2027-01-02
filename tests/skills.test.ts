@@ -12,7 +12,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { skills } from "../server/skills";
+import { skills, removeVerifiedManagedFiles } from "../server/skills";
 import snapshot from "../server/skills.json";
 
 const bundle = snapshot.core;
@@ -566,5 +566,185 @@ test("本地仓技能入口 SKILL.md 为软链接时回退到静态快照而非�
       "~/code/software-factory",
       localFactory,
     ),
+  );
+});
+
+test("旧版受管 Skills 被识别为 outdated，执行 update 后原子升级为 ready", async (t) => {
+  const root = await setup(t);
+  // 先用旧工厂路径安装，模拟旧版受管技能
+  const initial = await skills(root, "install", "~/old/software-factory");
+  assert.equal(initial.ready.length, 6);
+  assert.deepEqual(initial.outdated, []);
+
+  // 检查标记文件为结构化 JSON，包含 name 与 hash
+  const markerRaw = await readFile(
+    join(root, "factory-deliver/.paseo-software-factory"),
+    "utf8",
+  );
+  const markerJson = JSON.parse(markerRaw);
+  assert.equal(markerJson.name, "factory-deliver");
+  assert.equal(typeof markerJson.hash, "string");
+  assert.ok(markerJson.hash.length >= 16);
+
+  // 切换到新工厂路径后，含路径引用的技能内容变化，未改动过的受管技能应识别为 outdated
+  const beforeUpdate = await skills(root, "status", "~/new/software-factory");
+  assert.ok(beforeUpdate.outdated.length > 0);
+  for (const name of beforeUpdate.outdated) {
+    assert.ok(beforeUpdate.installed.includes(name));
+    assert.ok(beforeUpdate.managed.includes(name));
+    assert.ok(!beforeUpdate.preserved.includes(name));
+    assert.ok(!beforeUpdate.ready.includes(name));
+  }
+
+  // 执行 update 仅原子更新 outdated 项，完成后全部变为 ready
+  const updated = await skills(root, "update", "~/new/software-factory");
+  assert.deepEqual(updated.outdated, []);
+  assert.equal(updated.ready.length, 6);
+  assert.equal(updated.managed.length, 6);
+  assert.equal(updated.preserved.length, 0);
+
+  // 再次 status 均为 ready
+  const afterStatus = await skills(root, "status", "~/new/software-factory");
+  assert.deepEqual(afterStatus.outdated, []);
+  assert.equal(afterStatus.ready.length, 6);
+});
+
+test("用户自改受管 Skills 识别为 preserved，执行 update 绝不覆盖", async (t) => {
+  const root = await setup(t);
+  await skills(root, "install", "~/old/software-factory");
+  await superpowers(root, "install");
+
+  // 修改一个 core skill 的内容，修改一个 superpowers skill 的脚本权限，给另一个新增文件
+  const deliverPath = join(root, "factory-deliver/SKILL.md");
+  await writeFile(deliverPath, "---\nname: factory-deliver\n---\n用户自定义修改\n");
+  const scriptPath = join(root, "brainstorming/scripts/start-server.sh");
+  await chmod(scriptPath, 0o744);
+  const extraFile = join(root, "factory-whiteboard/my-notes.md");
+  await writeFile(extraFile, "个人笔记");
+
+  const statusCore = await skills(root, "status", "~/new/software-factory");
+  assert.ok(statusCore.preserved.includes("factory-deliver"));
+  assert.ok(statusCore.preserved.includes("factory-whiteboard"));
+  assert.ok(!statusCore.outdated.includes("factory-deliver"));
+  assert.ok(!statusCore.outdated.includes("factory-whiteboard"));
+
+  const updatedCore = await skills(root, "update", "~/new/software-factory");
+  assert.ok(updatedCore.preserved.includes("factory-deliver"));
+  assert.ok(updatedCore.preserved.includes("factory-whiteboard"));
+  assert.equal(
+    await readFile(deliverPath, "utf8"),
+    "---\nname: factory-deliver\n---\n用户自定义修改\n",
+  );
+  assert.equal(await readFile(extraFile, "utf8"), "个人笔记");
+
+  const updatedSp = await skills(root, "update", undefined, "superpowers");
+  assert.ok(updatedSp.preserved.includes("brainstorming"));
+  assert.equal((await lstat(scriptPath)).mode & 0o777, 0o744);
+});
+
+test("本地开发仓更新 Skill 内容后检测为 outdated 并支持通过 skillsRpc update 升级", async (t) => {
+  const home = await setup(t);
+  await mkdir(home, { recursive: true });
+  const localFactory = join(home, "repos/dev-sf");
+  await mkdir(join(localFactory, "factory"), { recursive: true });
+  await writeFile(join(localFactory, "factory/cli.py"), "");
+  await mkdir(join(localFactory, "skills/factory-deliver"), { recursive: true });
+  const srcSkill = join(localFactory, "skills/factory-deliver/SKILL.md");
+  await writeFile(srcSkill, "---\nname: factory-deliver\n---\n版本 v1\n");
+
+  await mkdir(join(home, ".config/software-factory"), { recursive: true });
+  await writeFile(
+    join(home, ".config/software-factory/repos.json"),
+    JSON.stringify({
+      version: 1,
+      defaults: { factory: { home: localFactory } },
+    }),
+  );
+
+  const api = { list: async () => ({ projects: [] }) } as unknown as Parameters<
+    typeof projectSkills
+  >[1];
+
+  const installed = await projectSkills(
+    home,
+    api,
+    skillsRpc.input.parse({ global: true, action: "install", suite: "core" }),
+  );
+  assert.deepEqual(installed.outdated, []);
+  assert.equal(installed.ready.length, 6);
+
+  // 本地开发仓更新了 SKILL.md 内容
+  await writeFile(srcSkill, "---\nname: factory-deliver\n---\n版本 v2\n");
+
+  const status = await projectSkills(
+    home,
+    api,
+    skillsRpc.input.parse({ global: true, action: "status", suite: "core" }),
+  );
+  assert.deepEqual(status.outdated, ["factory-deliver"]);
+  assert.ok(status.installed.includes("factory-deliver"));
+  assert.ok(status.managed.includes("factory-deliver"));
+
+  const updated = await projectSkills(
+    home,
+    api,
+    skillsRpc.input.parse({ global: true, action: "update", suite: "core" }),
+  );
+  assert.deepEqual(updated.outdated, []);
+  assert.deepEqual(updated.updated, ["factory-deliver"]);
+  assert.equal(updated.ready.length, 6);
+  const secondUpdate = await projectSkills(
+    home,
+    api,
+    skillsRpc.input.parse({ global: true, action: "update", suite: "core" }),
+  );
+  assert.deepEqual(secondUpdate.updated, []);
+  assert.equal(
+    await readFile(
+      join(home, ".agents/skills/factory-deliver/SKILL.md"),
+      "utf8",
+    ),
+    "---\nname: factory-deliver\n---\n版本 v2\n",
+  );
+});
+
+test("损坏的技能 JSON 指纹（非 64 位十六进制）判定为 preserved 且卸载时保留", async (t) => {
+  const root = await setup(t);
+  await skills(root, "install");
+  const markerPath = join(root, "factory-deliver/.paseo-software-factory");
+  await writeFile(
+    markerPath,
+    JSON.stringify({ name: "factory-deliver", hash: "not-a-valid-sha256" }) +
+      "\n",
+  );
+
+  const status = await skills(root, "status");
+  assert.ok(status.preserved.includes("factory-deliver"));
+  assert.ok(!status.ready.includes("factory-deliver"));
+  assert.ok(!status.managed.includes("factory-deliver"));
+
+  const uninstalled = await skills(root, "uninstall");
+  assert.ok(uninstalled.preserved.includes("factory-deliver"));
+  assert.ok(await readFile(join(root, "factory-deliver/SKILL.md"), "utf8"));
+});
+
+test("非递归移除隔离目录时保留未核验的新增文件并报告恢复路径", async (t) => {
+  const root = await setup(t);
+  const isolated = join(root, ".factory-uninstall-test");
+  await mkdir(join(isolated, "refs"), { recursive: true });
+  await writeFile(join(isolated, "SKILL.md"), "managed");
+  await writeFile(join(isolated, "refs/guide.md"), "managed-ref");
+  await writeFile(join(isolated, ".paseo-software-factory"), "marker");
+  // 模拟并发写入的未核验新增文件
+  await writeFile(join(isolated, "refs/concurrent-new.txt"), "precious-data");
+
+  await assert.rejects(
+    removeVerifiedManagedFiles(isolated, ["SKILL.md", "refs/guide.md"], ["refs"]),
+    new RegExp(isolated.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+  );
+  // 并发新增文件必须完整保留
+  assert.equal(
+    await readFile(join(isolated, "refs/concurrent-new.txt"), "utf8"),
+    "precious-data",
   );
 });

@@ -1,6 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-const action = z.enum(["status", "install", "uninstall"]);
+const action = z.enum(["status", "install", "update", "uninstall"]);
 const list = z.array(z.string());
 const sourceMode = z.enum(["offline", "local"]);
 const sourceInfo = z.object({ mode: sourceMode, path: z.string() });
@@ -11,6 +11,8 @@ export const cliRpc = defineRpc({
   output: z.object({
     commands: list,
     managed: list,
+    outdated: list,
+    updated: list,
     configured: z.boolean(),
     onPath: z.boolean(),
     sources: z.object({
@@ -39,6 +41,8 @@ export const skillsRpc = defineRpc({
     total: z.number().int().positive(),
     installed: list,
     ready: list,
+    outdated: list,
+    updated: list,
     missing: list,
     preserved: list,
     managed: list,
