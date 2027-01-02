@@ -12,7 +12,7 @@ export default function contribute(server: PluginServerContext) {
   let writing = false;
   async function manage<T>(action: string, fn: () => Promise<T>) {
     if (action === "status") return fn();
-    if (writing) throw Error("另一个安装或卸载操作正在进行。");
+    if (writing) throw Error("另一个安装、更新或卸载操作正在进行。");
     writing = true;
     try {
       return await fn();

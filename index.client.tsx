@@ -6,6 +6,7 @@ import type {
   PluginClientContext,
   PluginSurfaceProps,
 } from "@getpaseo/plugin/client";
+import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
 import {
   Icon,
@@ -65,7 +66,7 @@ function ModelScreen({ host, layout, theme }: PluginSurfaceProps) {
             </Text>
           </View>
         </View>
-        <Form key={host.id} hostId={host.id} appearance={theme.appearance} />
+        <Form key={host.id} hostId={host.id} theme={theme} />
         <SkillInstaller
           theme={theme}
           key={"skills-" + host.id}
@@ -78,7 +79,7 @@ function ModelScreen({ host, layout, theme }: PluginSurfaceProps) {
 function ModelSettings({ host, theme }: PluginSurfaceProps) {
   return (
     <>
-      <Form key={host.id} hostId={host.id} appearance={theme.appearance} />
+      <Form key={host.id} hostId={host.id} theme={theme} />
       <SkillInstaller
         theme={theme}
         key={"skills-" + host.id}
@@ -87,13 +88,9 @@ function ModelSettings({ host, theme }: PluginSurfaceProps) {
     </>
   );
 }
-function Form({
-  hostId,
-  appearance,
-}: {
-  hostId: string;
-  appearance?: Appearance;
-}) {
+function Form({ hostId, theme }: { hostId: string; theme: PluginTheme }) {
+  const appearance: Appearance | undefined = theme.appearance;
+  const colors = theme.colors;
   const cache = useQueryClient();
   const queryKey = ["paseo-software-factory", hostId];
   const request = useRpc(modelsRpc);
@@ -126,12 +123,23 @@ function Form({
     roles.some((r) => selected?.[r] !== data?.selected[r]);
   const busy = save.isPending || query.isFetching;
   return (
-    <>
-      <SettingsSection title="默认模型">
-        <SettingsCard>
-          {data &&
-            selected &&
-            roles.map((role) => (
+    <SettingsSection title="默认配置">
+      <SettingsCard>
+        {data && selected && (
+          <>
+            <Text
+              style={{
+                paddingHorizontal: 16,
+                paddingTop: 12,
+                paddingBottom: 4,
+                fontSize: 12,
+                fontWeight: "600",
+                color: colors.foregroundMuted,
+              }}
+            >
+              默认模型
+            </Text>
+            {roles.map((role) => (
               <SettingsSelect
                 key={role}
                 label={titles[role][0]}
@@ -155,11 +163,30 @@ function Form({
                 }}
               />
             ))}
-        </SettingsCard>
-      </SettingsSection>
-      {data && selected && whiteboard && (
-        <SettingsSection title="手绘白板">
-          <SettingsCard>
+          </>
+        )}
+        {data && selected && whiteboard && (
+          <>
+            <View
+              style={{
+                height: 1,
+                backgroundColor: colors.border,
+                marginHorizontal: 16,
+                marginVertical: 4,
+              }}
+            />
+            <Text
+              style={{
+                paddingHorizontal: 16,
+                paddingTop: 10,
+                paddingBottom: 4,
+                fontSize: 12,
+                fontWeight: "600",
+                color: colors.foregroundMuted,
+              }}
+            >
+              手绘白板
+            </Text>
             <SettingsSelect<WhiteboardMode>
               label="白板主题"
               value={whiteboard}
@@ -185,39 +212,45 @@ function Form({
                 });
               }}
             />
-          </SettingsCard>
-        </SettingsSection>
-      )}
-      <SettingsSection title="配置">
-        <SettingsCard>
-          {data && (
-            <SettingsAction
-              label={save.isSuccess ? "已保存" : "应用到所有仓库"}
-              hint="保存默认模型和白板主题。已有的仓库和阶段覆盖仍优先。"
-              actionLabel={save.isPending ? "保存中…" : "保存"}
-              disabled={!dirty || busy}
-              onPress={() => draft && save.mutate(draft)}
-            />
-          )}
-          <SettingsAction
-            label={query.isFetching ? "正在读取配置…" : "重新加载"}
-            hint={
-              dirty
-                ? "丢弃未保存的选择，重新读取配置和模型列表。"
-                : data?.warning || "从 Paseo 获取支持当前思考强度的模型。"
-            }
-            error={save.error?.message || query.error?.message}
-            actionLabel="刷新"
-            disabled={busy}
-            onPress={() => {
-              save.reset();
-              setDraft(undefined);
-              void query.refetch();
+          </>
+        )}
+        {data && (
+          <View
+            style={{
+              height: 1,
+              backgroundColor: colors.border,
+              marginHorizontal: 16,
+              marginVertical: 4,
             }}
           />
-        </SettingsCard>
-      </SettingsSection>
-    </>
+        )}
+        {data && (
+          <SettingsAction
+            label={save.isSuccess ? "已保存" : "应用到所有仓库"}
+            hint="保存默认模型和白板主题。已有的仓库和阶段覆盖仍优先。"
+            actionLabel={save.isPending ? "保存中…" : "保存"}
+            disabled={!dirty || busy}
+            onPress={() => draft && save.mutate(draft)}
+          />
+        )}
+        <SettingsAction
+          label={query.isFetching ? "正在读取配置…" : "重新加载"}
+          hint={
+            dirty
+              ? "丢弃未保存的选择，重新读取配置和模型列表。"
+              : data?.warning || "从 Paseo 获取支持当前思考强度的模型。"
+          }
+          error={save.error?.message || query.error?.message}
+          actionLabel="刷新"
+          disabled={busy}
+          onPress={() => {
+            save.reset();
+            setDraft(undefined);
+            void query.refetch();
+          }}
+        />
+      </SettingsCard>
+    </SettingsSection>
   );
 }
 

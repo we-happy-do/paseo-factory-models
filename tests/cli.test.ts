@@ -4,7 +4,7 @@ import { mkdtemp, rm, readFile, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { installKit } from "../server/install";
+import { installKit, computeRuntimeHash } from "../server/install";
 
 async function sandbox(t: import("node:test").TestContext) {
   const home = await mkdtemp(join(tmpdir(), "paseo-software-factory-clean "));
@@ -520,5 +520,150 @@ test("切换本地源码路径或模式时识别来源不符的插件脚本，�
   await assert.rejects(
     installKit(home, "install"),
     /software-factory.*卸载.*切换|其他来源/,
+  );
+});
+
+test("旧版受管 CLI 离线快照被识别为 outdated，执行 update 原子升级并保留 repos.json 与外部命令", async (t) => {
+  const home = await sandbox(t);
+  const bin = join(home, ".local/bin");
+  const env = { HOME: home, PATH: bin + ":/usr/bin:/bin" };
+
+  const installed = await installKit(home, "install");
+  assert.deepEqual(installed.outdated, []);
+
+  // 验证离线运行时标记为结构化 JSON（rev + hash）
+  const sfRuntime = join(
+    home,
+    ".local/share/paseo-software-factory/software-factory",
+  );
+  const marker = JSON.parse(
+    await readFile(join(sfRuntime, ".paseo-software-factory"), "utf8"),
+  );
+  assert.equal(typeof marker.rev, "string");
+  assert.equal(typeof marker.hash, "string");
+
+  // 模拟旧版未改动的离线快照
+  await rm(sfRuntime, { recursive: true, force: true });
+  const oldFiles: Record<string, string> = {
+    "factory/__init__.py": "",
+    "factory/cli.py": 'print("doctor old-snapshot")\n',
+  };
+  await mkdir(join(sfRuntime, "factory"), { recursive: true });
+  for (const [file, content] of Object.entries(oldFiles)) {
+    await writeFile(join(sfRuntime, file), content);
+  }
+  await writeFile(
+    join(sfRuntime, ".paseo-software-factory"),
+    JSON.stringify({
+      rev: "old-rev-000",
+      hash: computeRuntimeHash(oldFiles),
+    }) + "\n",
+  );
+
+  // 将 code-swarm-review 替换为外部命令，且写入自定义 repos.json
+  const externalCsr = "#!/bin/sh\necho preflight external-csr\n";
+  await writeFile(join(bin, "code-swarm-review"), externalCsr, { mode: 0o755 });
+  const cfgPath = join(home, ".config/software-factory/repos.json");
+  const customCfg = JSON.stringify(
+    { version: 1, defaults: { note: "keep-me" }, repos: {} },
+    null,
+    2,
+  );
+  await writeFile(cfgPath, customCfg);
+
+  const before = await installKit(home, "status");
+  assert.deepEqual(before.outdated, ["software-factory"]);
+
+  const updated = await installKit(home, "update");
+  assert.deepEqual(updated.outdated, []);
+  assert.deepEqual(updated.managed, ["software-factory"]);
+  assert.ok(updated.commands.includes("software-factory"));
+
+  // 新版离线快照已生效，外部命令和 repos.json 原样保留
+  const run = (cmd: string, ...args: string[]) =>
+    execFileSync(cmd, args, { env, cwd: tmpdir(), encoding: "utf8" });
+  assert.match(
+    run("software-factory", "overview", "--all"),
+    /runs|items|total/,
+  );
+  assert.equal(
+    await readFile(join(bin, "code-swarm-review"), "utf8"),
+    externalCsr,
+  );
+  assert.equal(await readFile(cfgPath, "utf8"), customCfg);
+});
+
+test("用户自改离线 CLI 运行时不识别为 outdated，执行 update 绝不覆盖", async (t) => {
+  const home = await sandbox(t);
+  await installKit(home, "install");
+  const sfRuntime = join(
+    home,
+    ".local/share/paseo-software-factory/software-factory",
+  );
+  const customFile = join(sfRuntime, "user-custom.txt");
+  await writeFile(customFile, "my-patch");
+
+  const status = await installKit(home, "status");
+  assert.deepEqual(status.outdated, []);
+
+  const updated = await installKit(home, "update");
+  assert.deepEqual(updated.outdated, []);
+  assert.equal(await readFile(customFile, "utf8"), "my-patch");
+});
+
+test("离线与本地直连模式切换时 CLI 识别为 outdated 并通过 update 原子切换，永不删除本地源码目录", async (t) => {
+  const home = await sandbox(t);
+  const bin = join(home, ".local/bin");
+  const env = { HOME: home, PATH: bin + ":/usr/bin:/bin" };
+  const run = (cmd: string, ...args: string[]) =>
+    execFileSync(cmd, args, { env, cwd: tmpdir(), encoding: "utf8" });
+
+  const localSf = join(home, "repos/dev-sf");
+  await makeMockTool(localSf, "factory", "local-v1");
+
+  // 先离线安装
+  await installKit(home, "install");
+  const cfgPath = join(home, ".config/software-factory/repos.json");
+
+  // 切换为本地直连模式
+  await writeFile(
+    cfgPath,
+    JSON.stringify({
+      version: 1,
+      defaults: { factory: { home: localSf } },
+    }),
+  );
+  const toLocalStatus = await installKit(home, "status");
+  assert.deepEqual(toLocalStatus.outdated, ["software-factory"]);
+
+  const toLocalUpdated = await installKit(home, "update");
+  assert.deepEqual(toLocalUpdated.outdated, []);
+  assert.deepEqual(toLocalUpdated.commands, [
+    "software-factory",
+    "code-swarm-review",
+  ]);
+  assert.deepEqual(toLocalUpdated.managed, [
+    "software-factory",
+    "code-swarm-review",
+  ]);
+  assert.equal(toLocalUpdated.sources["software-factory"].mode, "local");
+  assert.match(run("software-factory", "--help"), /doctor local-v1/);
+
+  // 再切回离线模式
+  await writeFile(cfgPath, JSON.stringify({ version: 1, defaults: {} }));
+  const toOfflineStatus = await installKit(home, "status");
+  assert.deepEqual(toOfflineStatus.outdated, ["software-factory"]);
+
+  const toOfflineUpdated = await installKit(home, "update");
+  assert.deepEqual(toOfflineUpdated.outdated, []);
+  assert.equal(toOfflineUpdated.sources["software-factory"].mode, "offline");
+  assert.match(
+    run("software-factory", "overview", "--all"),
+    /runs|items|total/,
+  );
+  // 本地源码目录原样保留
+  assert.match(
+    await readFile(join(localSf, "factory/cli.py"), "utf8"),
+    /local-v1/,
   );
 });
