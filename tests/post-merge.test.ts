@@ -3,11 +3,16 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, stat, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { QueryClient } from "@tanstack/react-query";
 import {
   configurePostMerge,
   formatCommands,
   parseCommandLines,
 } from "../server/post-merge";
+import {
+  factoryQueryKeys,
+  postMergeEditorState,
+} from "../client/post-merge-state";
 
 type ProjectsApi = Parameters<typeof configurePostMerge>[2];
 
@@ -321,4 +326,108 @@ test("缺失或损坏的 repos.json 报错并拒绝非法 root", async (t) => {
 
   await rm(path);
   await assert.rejects(configurePostMerge(path, home, api, {}), /无法读取/);
+});
+
+test("共享前缀 queryKey 支持根前缀联合失效且互失效不触发自身重复请求", async () => {
+  const keys = factoryQueryKeys("host-1");
+  assert.deepEqual(keys.root, ["paseo-software-factory", "host-1"]);
+  assert.deepEqual(keys.models, ["paseo-software-factory", "host-1", "models"]);
+  assert.deepEqual(keys.postMerge, [
+    "paseo-software-factory",
+    "host-1",
+    "post-merge",
+  ]);
+
+  const client = new QueryClient();
+  client.setQueryData(keys.models, { version: "v1" });
+  client.setQueryData(keys.postMerge, { version: "v1" });
+
+  await client.invalidateQueries({ queryKey: keys.root });
+  assert.equal(client.getQueryState(keys.models)?.isInvalidated, true);
+  assert.equal(client.getQueryState(keys.postMerge)?.isInvalidated, true);
+
+  client.setQueryData(keys.models, { version: "v2" });
+  client.setQueryData(keys.postMerge, { version: "v2" });
+  await client.invalidateQueries({ queryKey: keys.postMerge });
+  assert.equal(client.getQueryState(keys.models)?.isInvalidated, false);
+  assert.equal(client.getQueryState(keys.postMerge)?.isInvalidated, true);
+
+  client.setQueryData(keys.models, { version: "v3" });
+  client.setQueryData(keys.postMerge, { version: "v3" });
+  await client.invalidateQueries({ queryKey: keys.models });
+  assert.equal(client.getQueryState(keys.models)?.isInvalidated, true);
+  assert.equal(client.getQueryState(keys.postMerge)?.isInvalidated, false);
+});
+
+test("单仓显式空数组覆盖时 dirty 保持 false 但允许留空保存清除覆盖", () => {
+  const emptyOverrideRepo = {
+    key: "repo:repo-a",
+    kind: "repo" as const,
+    label: "repo-a",
+    root: "~/code/repo-a",
+    commands: [],
+    overridesDefault: true,
+  };
+  const state = postMergeEditorState(emptyOverrideRepo, undefined);
+  assert.equal(state.dirty, false);
+  assert.equal(state.canClearOverride, true);
+  assert.equal(state.canSave, true);
+
+  const inheritedRepo = { ...emptyOverrideRepo, overridesDefault: false };
+  const inheritedState = postMergeEditorState(inheritedRepo, undefined);
+  assert.equal(inheritedState.dirty, false);
+  assert.equal(inheritedState.canClearOverride, false);
+  assert.equal(inheritedState.canSave, false);
+
+  const defaultsEmpty = {
+    key: "defaults",
+    kind: "defaults" as const,
+    label: "全局默认",
+    commands: [],
+    overridesDefault: false,
+  };
+  const defaultsState = postMergeEditorState(defaultsEmpty, undefined);
+  assert.equal(defaultsState.dirty, false);
+  assert.equal(defaultsState.canClearOverride, false);
+  assert.equal(defaultsState.canSave, false);
+
+  const editedRepo = postMergeEditorState(emptyOverrideRepo, "echo hi");
+  assert.equal(editedRepo.dirty, true);
+  assert.equal(editedRepo.canClearOverride, false);
+  assert.equal(editedRepo.canSave, true);
+});
+
+test("服务端支持清除单仓显式空数组覆盖 post_merge_commands: []", async (t) => {
+  const { home, path } = await fixture(t, {
+    version: 1,
+    defaults: {
+      post_merge_commands: [["bash", "-lc", "echo default"]],
+    },
+    repos: {
+      "repo-a": {
+        root: "~/code/repo-a",
+        post_merge_commands: [],
+      },
+    },
+  });
+  const api = mockProjects([]);
+
+  const initial = await configurePostMerge(path, home, api, {});
+  const repoTarget = initial.targets.find((item) => item.key === "repo:repo-a")!;
+  assert.deepEqual(repoTarget.commands, []);
+  assert.equal(repoTarget.overridesDefault, true);
+
+  const cleared = await configurePostMerge(path, home, api, {
+    save: {
+      version: initial.version,
+      targetKey: repoTarget.key,
+      lines: [],
+    },
+  });
+  const clearedRepo = cleared.targets.find((item) => item.key === "repo:repo-a")!;
+  assert.deepEqual(clearedRepo.commands, []);
+  assert.equal(clearedRepo.overridesDefault, false);
+
+  const onDisk = JSON.parse(await readFile(path, "utf8"));
+  assert.equal("post_merge_commands" in onDisk.repos["repo-a"], false);
 });

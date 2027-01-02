@@ -10,15 +10,9 @@ import {
   SettingsSelect,
 } from "@getpaseo/plugin/client/ui";
 import { postMergeRpc, type PostMergeTarget } from "../shared/post-merge";
+import { factoryQueryKeys, postMergeEditorState } from "./post-merge-state";
 
 type Props = { hostId: string; theme: PluginTheme };
-
-function normalizeLines(text: string): string[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-}
 
 function formatOptionLabel(target: PostMergeTarget): string {
   if (target.kind === "defaults") {
@@ -32,7 +26,8 @@ function formatOptionLabel(target: PostMergeTarget): string {
 export function PostMergeConfig({ hostId, theme }: Props) {
   const colors = theme.colors;
   const cache = useQueryClient();
-  const queryKey = ["paseo-software-factory.post-merge", hostId];
+  const queryKeys = factoryQueryKeys(hostId);
+  const queryKey = queryKeys.postMerge;
   const request = useRpc(postMergeRpc);
 
   const query = useQuery({
@@ -62,7 +57,7 @@ export function PostMergeConfig({ hostId, theme }: Props) {
     onSuccess: (result, variables) => {
       cache.setQueryData(queryKey, result);
       void cache.invalidateQueries({
-        queryKey: ["paseo-software-factory", hostId],
+        queryKey: queryKeys.models,
       });
       const matched =
         result.targets.find((item) => item.key === variables.targetKey) ??
@@ -74,16 +69,10 @@ export function PostMergeConfig({ hostId, theme }: Props) {
     },
   });
 
-  const savedText = activeTarget ? activeTarget.commands.join("\n") : "";
-  const text = draft ?? savedText;
-  const normalizedDraft = normalizeLines(text);
-  const dirty =
-    activeTarget !== undefined &&
-    (normalizedDraft.length !== activeTarget.commands.length ||
-      normalizedDraft.some((line, idx) => line !== activeTarget.commands[idx]));
+  const { text, normalizedDraft, dirty, isDefaults, canSave } =
+    postMergeEditorState(activeTarget, draft);
 
   const busy = save.isPending || query.isFetching;
-  const isDefaults = !activeTarget || activeTarget.kind === "defaults";
 
   const scopeHint = isDefaults
     ? "对未单独配置收尾命令的仓库生效。"
@@ -202,7 +191,7 @@ export function PostMergeConfig({ hostId, theme }: Props) {
                     : "留空保存将清除单仓配置，回退继承全局默认。"
               }
               actionLabel={save.isPending ? "保存中…" : "保存"}
-              disabled={!dirty || busy}
+              disabled={!canSave || busy}
               onPress={() => {
                 save.mutate({
                   version: data.version,

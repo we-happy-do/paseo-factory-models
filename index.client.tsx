@@ -1,5 +1,6 @@
 import { SkillInstaller } from "./client/skills";
 import { PostMergeConfig } from "./client/post-merge";
+import { factoryQueryKeys } from "./client/post-merge-state";
 import brand from "./client/icon.svg";
 import { ScrollView, Text, View } from "react-native";
 import factoryIcon from "./client/factory.svg";
@@ -103,7 +104,8 @@ function Form({ hostId, theme }: { hostId: string; theme: PluginTheme }) {
   const appearance: Appearance | undefined = theme.appearance;
   const colors = theme.colors;
   const cache = useQueryClient();
-  const queryKey = ["paseo-software-factory", hostId];
+  const queryKeys = factoryQueryKeys(hostId);
+  const queryKey = queryKeys.models;
   const request = useRpc(modelsRpc);
   const query = useQuery({
     queryKey,
@@ -124,7 +126,7 @@ function Form({ hostId, theme }: { hostId: string; theme: PluginTheme }) {
     onSuccess: (result) => {
       cache.setQueryData(queryKey, result);
       void cache.invalidateQueries({
-        queryKey: ["paseo-software-factory.post-merge", hostId],
+        queryKey: queryKeys.postMerge,
       });
       setDraft(undefined);
     },
@@ -298,7 +300,7 @@ export default function contribute(client: PluginClientContext) {
           .then((changed) => {
             if (changed)
               return cache.invalidateQueries({
-                queryKey: ["paseo-software-factory", host.id],
+                queryKey: factoryQueryKeys(host.id).root,
               });
           })
           .catch(() => {});
