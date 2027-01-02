@@ -350,21 +350,70 @@ test("直连脚本在含同名包的另一工作目录中仍执行配置源码�
   assert.ok(output.includes(otherWorktree));
   assert.match(output, /--help foo bar/);
 
-  // 兼容旧版同路径直连脚本的识别与卸载
-  const legacyLocalShim =
+  // 兼容旧版同路径直连脚本（-m 与 sys.path.insert）的识别与卸载
+  const legacyShims = [
     "#!/bin/sh\n# paseo-software-factory\nexport PYTHONPATH='" +
-    configuredFactory +
-    '\'\nexec python3 -B -m factory.cli "$@"\n';
-  await writeFile(join(bin, "software-factory"), legacyLocalShim, {
-    mode: 0o755,
-  });
-  const status = await installKit(home, "status");
-  assert.ok(status.managed.includes("software-factory"));
-  await installKit(home, "uninstall");
-  await assert.rejects(readFile(join(bin, "software-factory")), {
-    code: "ENOENT",
-  });
+      configuredFactory +
+      '\'\nexec python3 -B -m factory.cli "$@"\n',
+    "#!/bin/sh\n# paseo-software-factory\nexport PYTHONPATH='" +
+      configuredFactory +
+      '\'\nexec python3 -B -c \'import os,runpy,sys;sys.path.insert(0,os.environ["PYTHONPATH"]);runpy.run_module("factory.cli",run_name="__main__",alter_sys=True)\' "$@"\n',
+  ];
+  for (const legacyLocalShim of legacyShims) {
+    await writeFile(join(bin, "software-factory"), legacyLocalShim, {
+      mode: 0o755,
+    });
+    const status = await installKit(home, "status");
+    assert.ok(status.managed.includes("software-factory"));
+    await installKit(home, "uninstall");
+    await assert.rejects(readFile(join(bin, "software-factory")), {
+      code: "ENOENT",
+    });
+  }
   assert.ok(await readFile(join(configuredFactory, "factory/cli.py"), "utf8"));
+});
+
+test("配置仓缺少 __init__.py 时在含同名普通包的目录中仍加载配置源码", async (t) => {
+  const home = await sandbox(t);
+  const configuredFactory = join(home, "repos/namespace-sf");
+  const otherWorktree = join(home, "repos/regular-pkg-worktree");
+  const localCsr = join(home, "repos/configured-csr");
+
+  // 配置仓仅有 factory/cli.py，无 factory/__init__.py（PEP 420 命名空间包）
+  await mkdir(join(configuredFactory, "factory"), { recursive: true });
+  await writeFile(
+    join(configuredFactory, "factory/cli.py"),
+    'import os, sys\nprint("doctor namespace-configured", os.getcwd(), " ".join(sys.argv[1:]))\n',
+  );
+  // 另一个工作树包含带 __init__.py 的普通 factory 包
+  await makeMockTool(otherWorktree, "factory", "wrong-regular-pkg");
+  await makeMockTool(localCsr, "core", "csr-ok");
+
+  const cfgDir = join(home, ".config/software-factory");
+  await mkdir(cfgDir, { recursive: true });
+  await writeFile(
+    join(cfgDir, "repos.json"),
+    JSON.stringify({
+      version: 1,
+      defaults: {
+        factory: { home: configuredFactory },
+        csr: { home: localCsr },
+      },
+    }),
+  );
+
+  await installKit(home, "install");
+  const bin = join(home, ".local/bin");
+  const env = { HOME: home, PATH: bin + ":/usr/bin:/bin" };
+  const output = execFileSync("software-factory", ["--help", "arg1"], {
+    env,
+    cwd: otherWorktree,
+    encoding: "utf8",
+  });
+  assert.match(output, /namespace-configured/);
+  assert.doesNotMatch(output, /wrong-regular-pkg/);
+  assert.ok(output.includes(otherWorktree));
+  assert.match(output, /--help arg1/);
 });
 
 test("切换本地源码路径或模式时识别来源不符的插件脚本，保留文件并提示按旧配置卸载后再切换", async (t) => {

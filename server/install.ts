@@ -59,20 +59,9 @@ function localScript(name: ToolName, dir: string) {
     HEADER +
     "export PYTHONPATH=" +
     shellQuote(dir) +
-    "\nexec python3 -B -c 'import os,runpy,sys;sys.path.insert(0,os.environ[\"PYTHONPATH\"]);runpy.run_module(\"" +
+    '\nexec python3 -B -c \'import os,runpy,sys;p=os.environ["PYTHONPATH"];sys.path=[p,*[x for x in sys.path if x not in ("",p)]];runpy.run_module("' +
     toolModules[name] +
     '.cli",run_name="__main__",alter_sys=True)\' "$@"\n'
-  );
-}
-
-function legacyLocalScript(name: ToolName, dir: string) {
-  return (
-    HEADER +
-    "export PYTHONPATH=" +
-    shellQuote(dir) +
-    "\nexec python3 -B -m " +
-    toolModules[name] +
-    '.cli "$@"\n'
   );
 }
 
@@ -90,6 +79,9 @@ function parseManagedScript(text: string, name: ToolName): ManagedScript | null 
   if (!text.startsWith(prefix)) return null;
   const mod = toolModules[name];
   const suffixes = [
+    '\'\nexec python3 -B -c \'import os,runpy,sys;p=os.environ["PYTHONPATH"];sys.path=[p,*[x for x in sys.path if x not in ("",p)]];runpy.run_module("' +
+      mod +
+      '.cli",run_name="__main__",alter_sys=True)\' "$@"\n',
     "'\nexec python3 -B -c 'import os,runpy,sys;sys.path.insert(0,os.environ[\"PYTHONPATH\"]);runpy.run_module(\"" +
       mod +
       '.cli",run_name="__main__",alter_sys=True)\' "$@"\n',
@@ -100,8 +92,8 @@ function parseManagedScript(text: string, name: ToolName): ManagedScript | null 
     const quoted = text.slice(prefix.length, text.length - suffix.length);
     const dir = quoted.replace(/'\\''/g, "'");
     if (
-      text === localScript(name, dir) ||
-      text === legacyLocalScript(name, dir)
+      text ===
+      HEADER + "export PYTHONPATH=" + shellQuote(dir) + suffix.slice(1)
     ) {
       return { mode: "local", dir };
     }
