@@ -3,7 +3,6 @@ import {
   readdir,
   chmod,
   realpath,
-  stat,
   unlink,
   rmdir,
   mkdir,
@@ -92,7 +91,7 @@ async function localSkill(
 async function readLocalSkill(
   dir: string,
 ): Promise<Record<string, string> | null> {
-  const hasSkill = await stat(join(dir, "SKILL.md")).then(
+  const hasSkill = await lstat(join(dir, "SKILL.md")).then(
     (info) => info.isFile(),
     (e) => {
       if (e.code === "ENOENT") return false;
@@ -112,6 +111,7 @@ async function readLocalSkill(
       "utf8",
     );
   }
+  if (!Object.hasOwn(files, "SKILL.md")) return null;
   return files;
 }
 

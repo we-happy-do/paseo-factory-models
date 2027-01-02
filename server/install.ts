@@ -39,9 +39,12 @@ function shellQuote(value: string) {
   return "'" + value.replace(/'/g, "'\\''") + "'";
 }
 
+const HEADER = "#!/bin/sh\n# paseo-software-factory\n";
+
 function offlineScript(name: ToolName) {
   return (
-    '#!/bin/sh\n# paseo-software-factory\nexport PYTHONPATH="$HOME/' +
+    HEADER +
+    'export PYTHONPATH="$HOME/' +
     OFFLINE_BASE +
     "/" +
     name +
@@ -53,7 +56,19 @@ function offlineScript(name: ToolName) {
 
 function localScript(name: ToolName, dir: string) {
   return (
-    "#!/bin/sh\n# paseo-software-factory\nexport PYTHONPATH=" +
+    HEADER +
+    "export PYTHONPATH=" +
+    shellQuote(dir) +
+    "\nexec python3 -B -c 'import os,runpy,sys;sys.path.insert(0,os.environ[\"PYTHONPATH\"]);runpy.run_module(\"" +
+    toolModules[name] +
+    '.cli",run_name="__main__",alter_sys=True)\' "$@"\n'
+  );
+}
+
+function legacyLocalScript(name: ToolName, dir: string) {
+  return (
+    HEADER +
+    "export PYTHONPATH=" +
     shellQuote(dir) +
     "\nexec python3 -B -m " +
     toolModules[name] +
@@ -67,11 +82,62 @@ function scriptFor(source: ResolvedSource) {
     : offlineScript(source.name);
 }
 
-function isManagedScript(text: string, source: ResolvedSource) {
-  return (
-    text === offlineScript(source.name) ||
-    (source.mode === "local" && text === localScript(source.name, source.dir))
-  );
+type ManagedScript = { mode: "offline" } | { mode: "local"; dir: string };
+
+function parseManagedScript(text: string, name: ToolName): ManagedScript | null {
+  if (text === offlineScript(name)) return { mode: "offline" };
+  const prefix = HEADER + "export PYTHONPATH='";
+  if (!text.startsWith(prefix)) return null;
+  const mod = toolModules[name];
+  const suffixes = [
+    "'\nexec python3 -B -c 'import os,runpy,sys;sys.path.insert(0,os.environ[\"PYTHONPATH\"]);runpy.run_module(\"" +
+      mod +
+      '.cli",run_name="__main__",alter_sys=True)\' "$@"\n',
+    "'\nexec python3 -B -m " + mod + '.cli "$@"\n',
+  ];
+  for (const suffix of suffixes) {
+    if (!text.endsWith(suffix)) continue;
+    const quoted = text.slice(prefix.length, text.length - suffix.length);
+    const dir = quoted.replace(/'\\''/g, "'");
+    if (
+      text === localScript(name, dir) ||
+      text === legacyLocalScript(name, dir)
+    ) {
+      return { mode: "local", dir };
+    }
+  }
+  return null;
+}
+
+function matchesSource(parsed: ManagedScript | null, source: ResolvedSource) {
+  if (!parsed) return false;
+  if (source.mode === "offline") return parsed.mode === "offline";
+  return parsed.mode === "local" && parsed.dir === source.dir;
+}
+
+async function readManagedScript(
+  command: string,
+  name: ToolName,
+): Promise<ManagedScript | null> {
+  if (!(await exists(command))) return null;
+  const info = await lstat(command);
+  if (!info.isFile()) return null;
+  return parseManagedScript(await readFile(command, "utf8"), name);
+}
+
+async function ensureNoMismatchedScripts(
+  bin: string,
+  resolved: Record<ToolName, ResolvedSource>,
+) {
+  for (const name of toolNames) {
+    const command = join(bin, name);
+    const parsed = await readManagedScript(command, name);
+    if (parsed && !matchesSource(parsed, resolved[name])) {
+      throw new Error(
+        `${name} 当前已由插件安装为其他来源，已保留原文件，请先按旧配置卸载后再切换：${command}`,
+      );
+    }
+  }
 }
 
 export async function runtimeDir(
@@ -139,6 +205,9 @@ export async function installKit(
     ).catch(() => {
       throw Error("请先安装 Python 3.10 或更高版本。");
     });
+  if (install) {
+    await ensureNoMismatchedScripts(bin, resolved);
+  }
   const commands: string[] = [];
   const managed: string[] = [];
   for (const name of toolNames) {
@@ -155,23 +224,23 @@ export async function installKit(
         if (
           !stdout.includes(name === "software-factory" ? "doctor" : "preflight")
         )
-          throw Error();
+          throw new Error();
       } catch {
-        throw Error(name + " 无法运行，已保留原文件，请检查 " + command);
+        throw new Error(name + " 无法运行，已保留原文件，请检查 " + command);
       }
     }
-    if ((await exists(command)) && (await lstat(command)).isFile()) {
-      const text = await readFile(command, "utf8");
-      if (isManagedScript(text, source)) {
-        if (action === "uninstall") {
-          await unlink(command);
-          if (text === offlineScript(name)) {
-            await removeRuntime(home, name);
-          }
-        } else managed.push(name);
-      }
+    const parsed = await readManagedScript(command, name);
+    const mismatched = Boolean(parsed && !matchesSource(parsed, source));
+    if (parsed && !mismatched) {
+      if (action === "uninstall") {
+        await unlink(command);
+        if (parsed.mode === "offline") {
+          await removeRuntime(home, name);
+        }
+      } else managed.push(name);
     }
     if (
+      !mismatched &&
       (await exists(join(source.dir, toolEntries[name]))) &&
       (await access(command, 1).then(
         () => true,

@@ -308,3 +308,168 @@ test("旧版 ~/code 隐式包装脚本不再识别为受管命令，卸载时保
   await installKit(home, "uninstall");
   assert.equal(await readFile(cmd, "utf8"), legacyShim);
 });
+
+test("直连脚本在含同名包的另一工作目录中仍执行配置源码并保留 cwd 与参数", async (t) => {
+  const home = await sandbox(t);
+  const configuredFactory = join(home, "repos/configured-sf");
+  const otherWorktree = join(home, "repos/other-worktree");
+  const localCsr = join(home, "repos/configured-csr");
+
+  await mkdir(join(configuredFactory, "factory"), { recursive: true });
+  await writeFile(join(configuredFactory, "factory/__init__.py"), "");
+  await writeFile(
+    join(configuredFactory, "factory/cli.py"),
+    'import os, sys\nprint("doctor configured-src", os.getcwd(), " ".join(sys.argv[1:]))\n',
+  );
+  await makeMockTool(otherWorktree, "factory", "wrong-worktree");
+  await makeMockTool(localCsr, "core", "csr-ok");
+
+  const cfgDir = join(home, ".config/software-factory");
+  await mkdir(cfgDir, { recursive: true });
+  await writeFile(
+    join(cfgDir, "repos.json"),
+    JSON.stringify({
+      version: 1,
+      defaults: {
+        factory: { home: configuredFactory },
+        csr: { home: localCsr },
+      },
+    }),
+  );
+
+  await installKit(home, "install");
+  const bin = join(home, ".local/bin");
+  const env = { HOME: home, PATH: bin + ":/usr/bin:/bin" };
+  const output = execFileSync("software-factory", ["--help", "foo", "bar"], {
+    env,
+    cwd: otherWorktree,
+    encoding: "utf8",
+  });
+  assert.match(output, /configured-src/);
+  assert.doesNotMatch(output, /wrong-worktree/);
+  assert.ok(output.includes(otherWorktree));
+  assert.match(output, /--help foo bar/);
+
+  // 兼容旧版同路径直连脚本的识别与卸载
+  const legacyLocalShim =
+    "#!/bin/sh\n# paseo-software-factory\nexport PYTHONPATH='" +
+    configuredFactory +
+    '\'\nexec python3 -B -m factory.cli "$@"\n';
+  await writeFile(join(bin, "software-factory"), legacyLocalShim, {
+    mode: 0o755,
+  });
+  const status = await installKit(home, "status");
+  assert.ok(status.managed.includes("software-factory"));
+  await installKit(home, "uninstall");
+  await assert.rejects(readFile(join(bin, "software-factory")), {
+    code: "ENOENT",
+  });
+  assert.ok(await readFile(join(configuredFactory, "factory/cli.py"), "utf8"));
+});
+
+test("切换本地源码路径或模式时识别来源不符的插件脚本，保留文件并提示按旧配置卸载后再切换", async (t) => {
+  const home = await sandbox(t);
+  const sfA = join(home, "repos/sf-a");
+  const csrA = join(home, "repos/csr-a");
+  const sfB = join(home, "repos/sf-b");
+  const csrB = join(home, "repos/csr-b");
+  await makeMockTool(sfA, "factory", "sf-a");
+  await makeMockTool(csrA, "core", "csr-a");
+  await makeMockTool(sfB, "factory", "sf-b");
+  await makeMockTool(csrB, "core", "csr-b");
+
+  const cfgDir = join(home, ".config/software-factory");
+  const cfgPath = join(cfgDir, "repos.json");
+  await mkdir(cfgDir, { recursive: true });
+  await writeFile(
+    cfgPath,
+    JSON.stringify({
+      version: 1,
+      defaults: { factory: { home: sfA }, csr: { home: csrA } },
+    }),
+  );
+
+  await installKit(home, "install");
+  const bin = join(home, ".local/bin");
+  const oldSfShim = await readFile(join(bin, "software-factory"), "utf8");
+  const oldCsrShim = await readFile(join(bin, "code-swarm-review"), "utf8");
+
+  // 两条路径均切换为新目录 B
+  await writeFile(
+    cfgPath,
+    JSON.stringify({
+      version: 1,
+      defaults: { factory: { home: sfB }, csr: { home: csrB } },
+    }),
+  );
+
+  const mismatchedStatus = await installKit(home, "status");
+  assert.deepEqual(mismatchedStatus.commands, []);
+  assert.deepEqual(mismatchedStatus.managed, []);
+
+  await assert.rejects(
+    installKit(home, "install"),
+    /卸载.*切换|其他来源/,
+  );
+  // 保留旧脚本不被覆盖
+  assert.equal(await readFile(join(bin, "software-factory"), "utf8"), oldSfShim);
+  assert.equal(
+    await readFile(join(bin, "code-swarm-review"), "utf8"),
+    oldCsrShim,
+  );
+
+  // 新配置下卸载不会删除旧来源脚本
+  await installKit(home, "uninstall");
+  assert.equal(await readFile(join(bin, "software-factory"), "utf8"), oldSfShim);
+
+  // 按旧配置卸载后再切回新配置安装
+  await writeFile(
+    cfgPath,
+    JSON.stringify({
+      version: 1,
+      defaults: { factory: { home: sfA }, csr: { home: csrA } },
+    }),
+  );
+  await installKit(home, "uninstall");
+  await writeFile(
+    cfgPath,
+    JSON.stringify({
+      version: 1,
+      defaults: { factory: { home: sfB }, csr: { home: csrB } },
+    }),
+  );
+  const reinstalled = await installKit(home, "install");
+  assert.deepEqual(reinstalled.commands, [
+    "software-factory",
+    "code-swarm-review",
+  ]);
+  assert.deepEqual(reinstalled.managed, [
+    "software-factory",
+    "code-swarm-review",
+  ]);
+  const env = { HOME: home, PATH: bin + ":/usr/bin:/bin" };
+  assert.match(
+    execFileSync("software-factory", ["--help"], {
+      env,
+      cwd: tmpdir(),
+      encoding: "utf8",
+    }),
+    /doctor sf-b/,
+  );
+
+  // 离线模式切换为本地模式时同样识别来源不符
+  await installKit(home, "uninstall");
+  await writeFile(cfgPath, JSON.stringify({ version: 1, defaults: {} }));
+  await installKit(home, "install");
+  await writeFile(
+    cfgPath,
+    JSON.stringify({ version: 1, defaults: { factory: { home: sfB } } }),
+  );
+  const offlineToLocalStatus = await installKit(home, "status");
+  assert.deepEqual(offlineToLocalStatus.commands, ["code-swarm-review"]);
+  assert.deepEqual(offlineToLocalStatus.managed, ["code-swarm-review"]);
+  await assert.rejects(
+    installKit(home, "install"),
+    /software-factory.*卸载.*切换|其他来源/,
+  );
+});

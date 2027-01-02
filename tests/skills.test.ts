@@ -513,3 +513,58 @@ test("混合模式下仅本地仓技能实时读取，未配置工具沿用静�
   );
   assert.ok(sp.total > 0);
 });
+
+test("本地仓技能入口 SKILL.md 为软链接时回退到静态快照而非漏装", async (t) => {
+  const home = await setup(t);
+  await mkdir(home, { recursive: true });
+  const localFactory = join(home, "repos/symlink-sf");
+  await mkdir(join(localFactory, "factory"), { recursive: true });
+  await writeFile(join(localFactory, "factory/cli.py"), "");
+
+  const linkedTarget = join(home, "external-skill.md");
+  await writeFile(
+    linkedTarget,
+    "---\nname: factory-deliver\n---\n软链接目标内容\n",
+  );
+  await mkdir(join(localFactory, "skills/factory-deliver/refs"), {
+    recursive: true,
+  });
+  await symlink(
+    linkedTarget,
+    join(localFactory, "skills/factory-deliver/SKILL.md"),
+  );
+  await writeFile(
+    join(localFactory, "skills/factory-deliver/refs/extra.md"),
+    "附属文档\n",
+  );
+
+  await mkdir(join(home, ".config/software-factory"), { recursive: true });
+  await writeFile(
+    join(home, ".config/software-factory/repos.json"),
+    JSON.stringify({
+      version: 1,
+      defaults: { factory: { home: localFactory } },
+    }),
+  );
+
+  const api = { list: async () => ({ projects: [] }) } as unknown as Parameters<
+    typeof projectSkills
+  >[1];
+  const installed = await projectSkills(
+    home,
+    api,
+    skillsRpc.input.parse({ global: true, action: "install", suite: "core" }),
+  );
+  assert.ok(installed.ready.includes("factory-deliver"));
+  const installedSkill = await readFile(
+    join(home, ".agents/skills/factory-deliver/SKILL.md"),
+    "utf8",
+  );
+  assert.equal(
+    installedSkill,
+    bundle["factory-deliver"]["SKILL.md"].replaceAll(
+      "~/code/software-factory",
+      localFactory,
+    ),
+  );
+});
