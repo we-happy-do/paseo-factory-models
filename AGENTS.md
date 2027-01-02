@@ -13,5 +13,5 @@
 
 - **严禁提交生成快照与敏感文件**：`server/cli.json`、`server/skills.json`、`dist/`、`*.tgz`、`.env*`、`.config.json`、`*.pem`、`*.key` 均由 `.gitignore` 屏蔽，严禁强制提交或公开发布含本机定制内容的快照。
 - **前后端边界**：`client/` 与 `index.client.tsx` 仅使用 React / React Native / `@getpaseo/plugin/client*` 与 `shared/`，不得导入 `server/` 或 Node 内置模块；`shared/` 保持纯契约定义。
-- **运行时脱离本地源码仓**：`server/install.ts` 安装的主机 CLI 始终使用 `~/.local/share/paseo-software-factory/` 下的独立离线运行时，不得隐式绑定 `~/code/` 开发目录。
+- **离线优先与显式本地直连**：未配置本地路径时，`server/install.ts` 默认使用 `~/.local/share/paseo-software-factory/` 下的独立离线运行时，严禁隐式绑定 `~/code/` 开发目录；仅在 `~/.config/software-factory/repos.json` 显式配置 `defaults.factory.home` / `defaults.csr.home` 本地源码路径时启用开发直连模式，校验失败不得破坏现场，且卸载永不删除用户的本地源码目录。
 - **PR 与主干纪律**：在特性分支开发，PR 标题遵循约定式提交格式（`<type>(<scope>): <summary>`），通过 CI 后仅允许 Squash 合并。

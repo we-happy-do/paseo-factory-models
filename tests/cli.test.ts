@@ -85,4 +85,226 @@ test("存在本地 ~/code 源码仓时仍使用独立离线运行时", async (t)
   assert.match(shim, /^# paseo-software-factory$/m);
   assert.match(shim, /\.local\/share\/paseo-software-factory\/software-factory/);
   assert.doesNotMatch(shim, /\$HOME\/code\/software-factory/);
+  assert.equal(result.sources["software-factory"].mode, "offline");
+  assert.equal(result.sources["code-swarm-review"].mode, "offline");
+});
+
+async function makeMockTool(
+  dir: string,
+  pkg: "factory" | "core",
+  marker: string,
+) {
+  await mkdir(join(dir, pkg), { recursive: true });
+  await writeFile(join(dir, pkg, "__init__.py"), "");
+  const helpWord = pkg === "factory" ? "doctor" : "preflight";
+  await writeFile(
+    join(dir, pkg, "cli.py"),
+    `import sys\nprint("${helpWord} ${marker}", " ".join(sys.argv[1:]))\n`,
+  );
+}
+
+test("自定义本地路径直连安装、改代码立即生效且卸载不删源码", async (t) => {
+  const home = await sandbox(t);
+  const localFactory = await mkdtemp(join(tmpdir(), "paseo-local-sf "));
+  const localCsr = join(home, "dev/my-csr");
+  t.after(() => rm(localFactory, { recursive: true, force: true }));
+
+  await makeMockTool(localFactory, "factory", "v1");
+  await makeMockTool(localCsr, "core", "csr-v1");
+
+  const cfgDir = join(home, ".config/software-factory");
+  await mkdir(cfgDir, { recursive: true });
+  await writeFile(
+    join(cfgDir, "repos.json"),
+    JSON.stringify(
+      {
+        version: 1,
+        defaults: {
+          factory: { home: localFactory },
+          csr: { home: "~/dev/my-csr" },
+        },
+        repos: {},
+      },
+      null,
+      2,
+    ),
+  );
+
+  const result = await installKit(home, "install");
+  assert.deepEqual(result.commands, ["software-factory", "code-swarm-review"]);
+  assert.deepEqual(result.managed, ["software-factory", "code-swarm-review"]);
+  assert.equal(result.sources["software-factory"].mode, "local");
+  assert.equal(result.sources["software-factory"].path, localFactory);
+  assert.equal(result.sources["code-swarm-review"].mode, "local");
+  assert.equal(result.sources["code-swarm-review"].path, "~/dev/my-csr");
+
+  // 直连模式不应解压离线快照
+  await assert.rejects(
+    readFile(
+      join(
+        home,
+        ".local/share/paseo-software-factory/software-factory/.paseo-software-factory",
+      ),
+    ),
+    { code: "ENOENT" },
+  );
+  await assert.rejects(
+    readFile(
+      join(
+        home,
+        ".local/share/paseo-software-factory/code-swarm-review/.paseo-software-factory",
+      ),
+    ),
+    { code: "ENOENT" },
+  );
+
+  const bin = join(home, ".local/bin");
+  const env = { HOME: home, PATH: bin + ":/usr/bin:/bin" };
+  const run = (cmd: string, ...args: string[]) =>
+    execFileSync(cmd, args, { env, cwd: tmpdir(), encoding: "utf8" });
+
+  assert.match(run("software-factory", "--help"), /doctor v1/);
+  assert.match(run("code-swarm-review", "--help"), /preflight csr-v1/);
+
+  // 改代码立即生效，无需重新安装
+  await makeMockTool(localFactory, "factory", "v2-live");
+  assert.match(run("software-factory", "--help"), /doctor v2-live/);
+
+  // 卸载仅删除受管脚本，绝对不触碰本地源码目录
+  const removed = await installKit(home, "uninstall");
+  assert.deepEqual(removed.commands, []);
+  assert.deepEqual(removed.managed, []);
+  await assert.rejects(readFile(join(bin, "software-factory")), {
+    code: "ENOENT",
+  });
+  await assert.rejects(readFile(join(bin, "code-swarm-review")), {
+    code: "ENOENT",
+  });
+  assert.match(
+    await readFile(join(localFactory, "factory/cli.py"), "utf8"),
+    /v2-live/,
+  );
+  assert.match(
+    await readFile(join(localCsr, "core/cli.py"), "utf8"),
+    /csr-v1/,
+  );
+});
+
+test("配置无效本地路径时明确报错且不破坏已有命令或解压运行时", async (t) => {
+  const home = await sandbox(t);
+  const bin = join(home, ".local/bin");
+  await mkdir(bin, { recursive: true });
+  const existing = join(bin, "software-factory");
+  await writeFile(existing, "#!/bin/sh\necho keep\n", { mode: 0o755 });
+
+  const cfgDir = join(home, ".config/software-factory");
+  await mkdir(cfgDir, { recursive: true });
+  await writeFile(
+    join(cfgDir, "repos.json"),
+    JSON.stringify({
+      version: 1,
+      defaults: {
+        csr: { home: "~/nonexistent-csr-repo" },
+      },
+    }),
+  );
+
+  await assert.rejects(
+    installKit(home, "install"),
+    /code-swarm-review.*不存在|无效/,
+  );
+  // 已有命令未改动，另一个工具未解压
+  assert.equal(await readFile(existing, "utf8"), "#!/bin/sh\necho keep\n");
+  await assert.rejects(
+    readFile(
+      join(
+        home,
+        ".local/share/paseo-software-factory/software-factory/.paseo-software-factory",
+      ),
+    ),
+    { code: "ENOENT" },
+  );
+});
+
+test("混合模式：仅配置一个本地路径，另一个走离线快照", async (t) => {
+  const home = await sandbox(t);
+  const localFactory = join(home, "custom-sf");
+  await makeMockTool(localFactory, "factory", "mixed-local");
+
+  const cfgDir = join(home, ".config/software-factory");
+  await mkdir(cfgDir, { recursive: true });
+  await writeFile(
+    join(cfgDir, "repos.json"),
+    JSON.stringify({
+      version: 1,
+      defaults: {
+        factory: { home: "~/custom-sf" },
+      },
+      repos: {},
+    }),
+  );
+
+  const installed = await installKit(home, "install");
+  assert.deepEqual(installed.commands, [
+    "software-factory",
+    "code-swarm-review",
+  ]);
+  assert.deepEqual(installed.managed, [
+    "software-factory",
+    "code-swarm-review",
+  ]);
+  assert.equal(installed.sources["software-factory"].mode, "local");
+  assert.equal(installed.sources["code-swarm-review"].mode, "offline");
+
+  // factory 不解压，csr 解压离线快照
+  await assert.rejects(
+    readFile(
+      join(
+        home,
+        ".local/share/paseo-software-factory/software-factory/.paseo-software-factory",
+      ),
+    ),
+    { code: "ENOENT" },
+  );
+  assert.ok(
+    await readFile(
+      join(
+        home,
+        ".local/share/paseo-software-factory/code-swarm-review/.paseo-software-factory",
+      ),
+      "utf8",
+    ),
+  );
+
+  const removed = await installKit(home, "uninstall");
+  assert.deepEqual(removed.commands, []);
+  // csr 离线运行时已清理，factory 本地源码保留
+  await assert.rejects(
+    readFile(
+      join(
+        home,
+        ".local/share/paseo-software-factory/code-swarm-review/core/cli.py",
+      ),
+    ),
+    { code: "ENOENT" },
+  );
+  assert.match(
+    await readFile(join(localFactory, "factory/cli.py"), "utf8"),
+    /mixed-local/,
+  );
+});
+
+test("旧版 ~/code 隐式包装脚本不再识别为受管命令，卸载时保留", async (t) => {
+  const home = await sandbox(t);
+  const bin = join(home, ".local/bin");
+  await mkdir(bin, { recursive: true });
+  const legacyShim =
+    '#!/bin/sh\n# paseo-software-factory\nexport PYTHONPATH="$HOME/code/software-factory"\nexec python3 -B -m factory.cli "$@"\n';
+  const cmd = join(bin, "software-factory");
+  await writeFile(cmd, legacyShim, { mode: 0o755 });
+
+  const status = await installKit(home, "status");
+  assert.deepEqual(status.managed, []);
+  await installKit(home, "uninstall");
+  assert.equal(await readFile(cmd, "utf8"), legacyShim);
 });

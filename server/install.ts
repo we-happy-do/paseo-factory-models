@@ -15,11 +15,17 @@ import {
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import runtime from "./cli.json";
+import {
+  OFFLINE_BASE,
+  resolveAllSources,
+  toolEntries,
+  toolModules,
+  toolNames,
+  type ResolvedSource,
+  type ToolName,
+} from "./sources";
 
 const run = promisify(execFile);
-const names = ["software-factory", "code-swarm-review"] as const;
-type Name = (typeof names)[number];
-const modules = { "software-factory": "factory", "code-swarm-review": "core" };
 const exists = async (path: string) =>
   lstat(path).then(
     () => true,
@@ -28,11 +34,53 @@ const exists = async (path: string) =>
       throw e;
     },
   );
-const base = ".local/share/paseo-software-factory";
 
-export async function runtimeDir(home: string, name: Name, install: boolean) {
-  const entry = modules[name] + "/cli.py";
-  const relative = base + "/" + name;
+function shellQuote(value: string) {
+  return "'" + value.replace(/'/g, "'\\''") + "'";
+}
+
+function offlineScript(name: ToolName) {
+  return (
+    '#!/bin/sh\n# paseo-software-factory\nexport PYTHONPATH="$HOME/' +
+    OFFLINE_BASE +
+    "/" +
+    name +
+    '"\nexec python3 -B -m ' +
+    toolModules[name] +
+    '.cli "$@"\n'
+  );
+}
+
+function localScript(name: ToolName, dir: string) {
+  return (
+    "#!/bin/sh\n# paseo-software-factory\nexport PYTHONPATH=" +
+    shellQuote(dir) +
+    "\nexec python3 -B -m " +
+    toolModules[name] +
+    '.cli "$@"\n'
+  );
+}
+
+function scriptFor(source: ResolvedSource) {
+  return source.mode === "local"
+    ? localScript(source.name, source.dir)
+    : offlineScript(source.name);
+}
+
+function isManagedScript(text: string, source: ResolvedSource) {
+  return (
+    text === offlineScript(source.name) ||
+    (source.mode === "local" && text === localScript(source.name, source.dir))
+  );
+}
+
+export async function runtimeDir(
+  home: string,
+  name: ToolName,
+  install: boolean,
+) {
+  const entry = toolEntries[name];
+  const relative = OFFLINE_BASE + "/" + name;
   const target = join(home, relative);
   if (install && !(await exists(target))) {
     const files: Record<string, string> = JSON.parse(
@@ -82,6 +130,7 @@ export async function installKit(
       PYTHONDONTWRITEBYTECODE: "1",
     },
   };
+  const resolved = await resolveAllSources(home, { validate: install });
   if (install)
     await run(
       "python3",
@@ -92,19 +141,15 @@ export async function installKit(
     });
   const commands: string[] = [];
   const managed: string[] = [];
-  const paths = { ...modules };
-  for (const name of names) {
-    const relative = await runtimeDir(home, name, install);
-    paths[name] = relative;
+  for (const name of toolNames) {
+    const source = resolved[name];
+    if (source.mode === "offline") {
+      await runtimeDir(home, name, install);
+    }
     const command = join(bin, name);
-    const script = (location: string) =>
-      '#!/bin/sh\n# paseo-software-factory\nexport PYTHONPATH="$HOME/' +
-      location +
-      '"\nexec python3 -B -m ' +
-      modules[name] +
-      '.cli "$@"\n';
+    const expected = scriptFor(source);
     if (install) {
-      await createOnly(command, script(relative), 0o755);
+      await createOnly(command, expected, 0o755);
       try {
         const { stdout } = await run(command, ["--help"], options);
         if (
@@ -117,17 +162,17 @@ export async function installKit(
     }
     if ((await exists(command)) && (await lstat(command)).isFile()) {
       const text = await readFile(command, "utf8");
-      if (
-        [base + "/" + name, "code/" + name].some((loc) => text === script(loc))
-      ) {
+      if (isManagedScript(text, source)) {
         if (action === "uninstall") {
           await unlink(command);
-          await removeRuntime(home, name);
+          if (text === offlineScript(name)) {
+            await removeRuntime(home, name);
+          }
         } else managed.push(name);
       }
     }
     if (
-      (await exists(join(home, relative, modules[name] + "/cli.py"))) &&
+      (await exists(join(source.dir, toolEntries[name]))) &&
       (await access(command, 1).then(
         () => true,
         () => false,
@@ -139,7 +184,7 @@ export async function installKit(
   if (install) {
     const defaults = {
       whiteboard: { theme: "dark", follow_client: true },
-      csr: { home: "~/" + paths["code-swarm-review"] },
+      csr: { home: resolved["code-swarm-review"].displayPath },
       runner: { models: { flash: {}, pro: {}, cross_validation: {} } },
     };
     await createOnly(
@@ -153,12 +198,22 @@ export async function installKit(
     commands,
     configured: await exists(config),
     onPath: process.env.PATH?.split(":").includes(bin) ?? false,
+    sources: {
+      "software-factory": {
+        mode: resolved["software-factory"].mode,
+        path: resolved["software-factory"].displayPath,
+      },
+      "code-swarm-review": {
+        mode: resolved["code-swarm-review"].mode,
+        path: resolved["code-swarm-review"].displayPath,
+      },
+    },
   };
 }
 
 // Remove only the unchanged, private snapshot. Never traverse a development checkout.
-async function removeRuntime(home: string, name: Name) {
-  const target = join(home, base, name);
+async function removeRuntime(home: string, name: ToolName) {
+  const target = join(home, OFFLINE_BASE, name);
   const marker = ".paseo-software-factory";
   if (!(await exists(target)) || !(await lstat(target)).isDirectory()) return;
   const files: Record<string, string> = JSON.parse(

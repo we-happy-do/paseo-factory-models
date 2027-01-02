@@ -141,3 +141,92 @@ test("默认构建刷新旧版或损坏的快照，复用有效缓存并支持�
   build("--refresh");
   assert.equal(await readFile(cache, "utf8"), fresh);
 });
+
+test("构建按 环境变量 > repos.json > ~/code 优先级定位源码与 Skills", async (t) => {
+  const { root, suite } = await setupBuild(t);
+  await copyFile("scripts/build.mjs", join(root, "scripts/build.mjs"));
+  // 假 bundle-cli.mjs 记录最终传入的 PFM_FACTORY 与 PFM_CSR
+  const record = join(root, "resolved.json");
+  await writeFile(
+    join(root, "scripts/bundle-cli.mjs"),
+    `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(record)}, JSON.stringify({
+  factory: process.env.PFM_FACTORY,
+  csr: process.env.PFM_CSR,
+}));\n`,
+  );
+  await writeFile(join(root, "server/cli.json"), "{}");
+
+  // 准备三层来源：~/code、repos.json 自定义仓、环境变量仓
+  const codeFactory = join(root, "code/software-factory");
+  const codeCsr = join(root, "code/code-swarm-review");
+  const cfgFactory = join(root, "custom/sf-from-config");
+  const cfgCsr = join(root, "custom/csr-from-config");
+  const envFactory = join(root, "env/sf-from-env");
+  for (const dir of [codeFactory, codeCsr, cfgFactory, cfgCsr, envFactory]) {
+    await mkdir(join(dir, ".git"), { recursive: true });
+  }
+  await mkdir(join(cfgFactory, "skills/factory-deliver"), { recursive: true });
+  await writeFile(
+    join(cfgFactory, "skills/factory-deliver/SKILL.md"),
+    "---\nname: factory-deliver\n---\nfrom-repos-json\n",
+  );
+  await mkdir(join(cfgCsr, "skills/csr-swarm-review"), { recursive: true });
+  await writeFile(
+    join(cfgCsr, "skills/csr-swarm-review/SKILL.md"),
+    "---\nname: csr-swarm-review\n---\nfrom-repos-json-csr\n",
+  );
+  await mkdir(join(envFactory, "skills/factory-deliver"), { recursive: true });
+  await writeFile(
+    join(envFactory, "skills/factory-deliver/SKILL.md"),
+    "---\nname: factory-deliver\n---\nfrom-env\n",
+  );
+
+  // 写入 repos.json
+  await mkdir(join(root, ".config/software-factory"), { recursive: true });
+  await writeFile(
+    join(root, ".config/software-factory/repos.json"),
+    JSON.stringify({
+      version: 1,
+      defaults: {
+        factory: { home: "~/custom/sf-from-config" },
+        csr: { home: cfgCsr },
+      },
+    }),
+  );
+
+  // 1) 未传 PFM_* 时：repos.json 优先于 ~/code
+  execFileSync(process.execPath, ["scripts/build.mjs", "--refresh"], {
+    cwd: root,
+    env: { HOME: root, PFM_SUPERPOWERS: suite },
+  });
+  assert.deepEqual(JSON.parse(await readFile(record, "utf8")), {
+    factory: cfgFactory,
+    csr: cfgCsr,
+  });
+  let skillsData = JSON.parse(
+    await readFile(join(root, "server/skills.json"), "utf8"),
+  );
+  assert.match(
+    skillsData.core["factory-deliver"]["SKILL.md"],
+    /from-repos-json/,
+  );
+  assert.match(
+    skillsData.core["csr-swarm-review"]["SKILL.md"],
+    /from-repos-json-csr/,
+  );
+
+  // 2) 显式环境变量 PFM_FACTORY 优先于 repos.json
+  execFileSync(process.execPath, ["scripts/build.mjs", "--refresh"], {
+    cwd: root,
+    env: { HOME: root, PFM_FACTORY: envFactory, PFM_SUPERPOWERS: suite },
+  });
+  assert.deepEqual(JSON.parse(await readFile(record, "utf8")), {
+    factory: envFactory,
+    csr: cfgCsr,
+  });
+  skillsData = JSON.parse(
+    await readFile(join(root, "server/skills.json"), "utf8"),
+  );
+  assert.match(skillsData.core["factory-deliver"]["SKILL.md"], /from-env/);
+});

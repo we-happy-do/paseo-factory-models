@@ -2,6 +2,8 @@ import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 const action = z.enum(["status", "install", "uninstall"]);
 const list = z.array(z.string());
+const sourceMode = z.enum(["offline", "local"]);
+const sourceInfo = z.object({ mode: sourceMode, path: z.string() });
 export const cliRpc = defineRpc({
   name: "factory.cli",
   permissions: "daemon.manage",
@@ -11,6 +13,10 @@ export const cliRpc = defineRpc({
     managed: list,
     configured: z.boolean(),
     onPath: z.boolean(),
+    sources: z.object({
+      "software-factory": sourceInfo,
+      "code-swarm-review": sourceInfo,
+    }),
   }),
 });
 export const projectsRpc = defineRpc({
