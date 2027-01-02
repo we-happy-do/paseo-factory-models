@@ -1,4 +1,6 @@
 import { SkillInstaller } from "./client/skills";
+import { PostMergeConfig } from "./client/post-merge";
+import { factoryQueryKeys } from "./client/post-merge-state";
 import brand from "./client/icon.svg";
 import { ScrollView, Text, View } from "react-native";
 import factoryIcon from "./client/factory.svg";
@@ -67,6 +69,11 @@ function ModelScreen({ host, layout, theme }: PluginSurfaceProps) {
           </View>
         </View>
         <Form key={host.id} hostId={host.id} theme={theme} />
+        <PostMergeConfig
+          key={"post-merge-" + host.id}
+          hostId={host.id}
+          theme={theme}
+        />
         <SkillInstaller
           theme={theme}
           key={"skills-" + host.id}
@@ -80,6 +87,11 @@ function ModelSettings({ host, theme }: PluginSurfaceProps) {
   return (
     <>
       <Form key={host.id} hostId={host.id} theme={theme} />
+      <PostMergeConfig
+        key={"post-merge-" + host.id}
+        hostId={host.id}
+        theme={theme}
+      />
       <SkillInstaller
         theme={theme}
         key={"skills-" + host.id}
@@ -92,7 +104,8 @@ function Form({ hostId, theme }: { hostId: string; theme: PluginTheme }) {
   const appearance: Appearance | undefined = theme.appearance;
   const colors = theme.colors;
   const cache = useQueryClient();
-  const queryKey = ["paseo-software-factory", hostId];
+  const queryKeys = factoryQueryKeys(hostId);
+  const queryKey = queryKeys.models;
   const request = useRpc(modelsRpc);
   const query = useQuery({
     queryKey,
@@ -112,6 +125,9 @@ function Form({ hostId, theme }: { hostId: string; theme: PluginTheme }) {
       request({ save: { ...pending, clientAppearance: appearance } }),
     onSuccess: (result) => {
       cache.setQueryData(queryKey, result);
+      void cache.invalidateQueries({
+        queryKey: queryKeys.postMerge,
+      });
       setDraft(undefined);
     },
   });
@@ -284,7 +300,7 @@ export default function contribute(client: PluginClientContext) {
           .then((changed) => {
             if (changed)
               return cache.invalidateQueries({
-                queryKey: ["paseo-software-factory", host.id],
+                queryKey: factoryQueryKeys(host.id).root,
               });
           })
           .catch(() => {});

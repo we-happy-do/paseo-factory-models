@@ -24,8 +24,11 @@ function byRole<T>(get: (role: Role) => T) {
     T
   >;
 }
-const version = (raw: string) => createHash("sha256").update(raw).digest("hex");
-const conflict = "配置已被修改，请重新加载后再选择。";
+export const configVersion = (raw: string) =>
+  createHash("sha256").update(raw).digest("hex");
+export const CONFIG_CONFLICT = "配置已被修改，请重新加载后再选择。";
+const version = configVersion;
+const conflict = CONFIG_CONFLICT;
 
 export async function configure(
   path: string,
@@ -140,7 +143,7 @@ export async function syncWhiteboard(path: string, appearance: Appearance) {
   return true;
 }
 
-async function writeConfig(
+export async function writeConfig(
   path: string,
   raw: string,
   config: unknown,
