@@ -333,3 +333,238 @@ test("删除嵌套目录后仍能读取状态，卸载保留剩余文件", async
     await lstat(join(root, "brainstorming/SKILL.md"));
   }
 });
+
+test("开发直连模式下核心 Skills 优先从本地仓 skills/ 读取并替换工厂路径", async (t) => {
+  const home = await setup(t);
+  await mkdir(home, { recursive: true });
+  const project = join(home, "app");
+  const localFactory = join(home, "repos/my-factory");
+  const localCsr = join(home, "repos/my-csr");
+  await mkdir(project, { recursive: true });
+  await mkdir(join(localFactory, "factory"), { recursive: true });
+  await writeFile(join(localFactory, "factory/cli.py"), "");
+  await mkdir(join(localCsr, "core"), { recursive: true });
+  await writeFile(join(localCsr, "core/cli.py"), "");
+
+  // 本地 factory 仓定制 factory-deliver（含 ~/code/software-factory 占位符与忽略非 md 文件）
+  await mkdir(join(localFactory, "skills/factory-deliver/refs"), {
+    recursive: true,
+  });
+  await writeFile(
+    join(localFactory, "skills/factory-deliver/SKILL.md"),
+    "---\nname: factory-deliver\n---\n本地工厂路径：~/code/software-factory\n",
+  );
+  await writeFile(
+    join(localFactory, "skills/factory-deliver/refs/guide.md"),
+    "参考文档：~/code/software-factory/docs\n",
+  );
+  await writeFile(
+    join(localFactory, "skills/factory-deliver/ignore.txt"),
+    "not markdown",
+  );
+
+  // 本地 csr 仓定制 csr-swarm-review
+  await mkdir(join(localCsr, "skills/csr-swarm-review/references"), {
+    recursive: true,
+  });
+  await writeFile(
+    join(localCsr, "skills/csr-swarm-review/SKILL.md"),
+    "---\nname: csr-swarm-review\n---\n本地 CSR 技能，工厂：~/code/software-factory\n",
+  );
+  await writeFile(
+    join(localCsr, "skills/csr-swarm-review/references/custom.md"),
+    "本地审查细则\n",
+  );
+
+  // 写入 repos.json 配置两个本地仓
+  await mkdir(join(home, ".config/software-factory"), { recursive: true });
+  await writeFile(
+    join(home, ".config/software-factory/repos.json"),
+    JSON.stringify({
+      version: 1,
+      defaults: {
+        factory: { home: "~/repos/my-factory" },
+        csr: { home: localCsr },
+      },
+    }),
+  );
+
+  const api = {
+    list: async () => ({
+      projects: [{ projectId: "app", projectRootPath: project }],
+    }),
+  } as unknown as Parameters<typeof projectSkills>[1];
+
+  const installed = await projectSkills(
+    home,
+    api,
+    skillsRpc.input.parse({ projectId: "app", action: "install", suite: "core" }),
+  );
+  assert.equal(installed.managed.length, 6);
+
+  const skillsDir = join(project, ".agents/skills");
+  assert.equal(
+    await readFile(join(skillsDir, "factory-deliver/SKILL.md"), "utf8"),
+    "---\nname: factory-deliver\n---\n本地工厂路径：~/repos/my-factory\n",
+  );
+  assert.equal(
+    await readFile(join(skillsDir, "factory-deliver/refs/guide.md"), "utf8"),
+    "参考文档：~/repos/my-factory/docs\n",
+  );
+  await assert.rejects(lstat(join(skillsDir, "factory-deliver/ignore.txt")), {
+    code: "ENOENT",
+  });
+  assert.equal(
+    await readFile(join(skillsDir, "csr-swarm-review/SKILL.md"), "utf8"),
+    "---\nname: csr-swarm-review\n---\n本地 CSR 技能，工厂：~/repos/my-factory\n",
+  );
+  assert.equal(
+    await readFile(
+      join(skillsDir, "csr-swarm-review/references/custom.md"),
+      "utf8",
+    ),
+    "本地审查细则\n",
+  );
+  // 未在本地仓提供的技能回退到静态快照，且仍替换正确的本地工厂路径
+  const retro = await readFile(
+    join(skillsDir, "factory-retro/SKILL.md"),
+    "utf8",
+  );
+  assert.equal(
+    retro,
+    bundle["factory-retro"]["SKILL.md"].replaceAll(
+      "~/code/software-factory",
+      "~/repos/my-factory",
+    ),
+  );
+});
+
+test("混合模式下仅本地仓技能实时读取，未配置工具沿用静态快照；无效本地路径仅阻断 core", async (t) => {
+  const home = await setup(t);
+  await mkdir(home, { recursive: true });
+  const localFactory = join(home, "custom-sf");
+  await mkdir(join(localFactory, "factory"), { recursive: true });
+  await writeFile(join(localFactory, "factory/cli.py"), "");
+  await mkdir(join(localFactory, "skills/factory-simplify"), {
+    recursive: true,
+  });
+  await writeFile(
+    join(localFactory, "skills/factory-simplify/SKILL.md"),
+    "---\nname: factory-simplify\n---\n本地减法：~/code/software-factory\n",
+  );
+
+  await mkdir(join(home, ".config/software-factory"), { recursive: true });
+  const cfgPath = join(home, ".config/software-factory/repos.json");
+  await writeFile(
+    cfgPath,
+    JSON.stringify({
+      version: 1,
+      defaults: { factory: { home: localFactory } },
+    }),
+  );
+
+  const api = { list: async () => ({ projects: [] }) } as unknown as Parameters<
+    typeof projectSkills
+  >[1];
+  const installed = await projectSkills(
+    home,
+    api,
+    skillsRpc.input.parse({ global: true, action: "install", suite: "core" }),
+  );
+  assert.equal(installed.managed.length, 6);
+  const skillsDir = join(home, ".agents/skills");
+  assert.equal(
+    await readFile(join(skillsDir, "factory-simplify/SKILL.md"), "utf8"),
+    `---\nname: factory-simplify\n---\n本地减法：${localFactory}\n`,
+  );
+  // csr 未配置本地路径，使用静态快照
+  assert.equal(
+    await readFile(join(skillsDir, "csr-swarm-review/SKILL.md"), "utf8"),
+    bundle["csr-swarm-review"]["SKILL.md"].replaceAll(
+      "~/code/software-factory",
+      localFactory,
+    ),
+  );
+
+  // 配置无效本地路径时 core 报错，superpowers 不受影响
+  await writeFile(
+    cfgPath,
+    JSON.stringify({
+      version: 1,
+      defaults: { factory: { home: "~/missing-factory" } },
+    }),
+  );
+  await assert.rejects(
+    projectSkills(
+      home,
+      api,
+      skillsRpc.input.parse({ global: true, action: "status", suite: "core" }),
+    ),
+    /software-factory.*不存在|无效/,
+  );
+  const sp = await projectSkills(
+    home,
+    api,
+    skillsRpc.input.parse({
+      global: true,
+      action: "status",
+      suite: "superpowers",
+    }),
+  );
+  assert.ok(sp.total > 0);
+});
+
+test("本地仓技能入口 SKILL.md 为软链接时回退到静态快照而非漏装", async (t) => {
+  const home = await setup(t);
+  await mkdir(home, { recursive: true });
+  const localFactory = join(home, "repos/symlink-sf");
+  await mkdir(join(localFactory, "factory"), { recursive: true });
+  await writeFile(join(localFactory, "factory/cli.py"), "");
+
+  const linkedTarget = join(home, "external-skill.md");
+  await writeFile(
+    linkedTarget,
+    "---\nname: factory-deliver\n---\n软链接目标内容\n",
+  );
+  await mkdir(join(localFactory, "skills/factory-deliver/refs"), {
+    recursive: true,
+  });
+  await symlink(
+    linkedTarget,
+    join(localFactory, "skills/factory-deliver/SKILL.md"),
+  );
+  await writeFile(
+    join(localFactory, "skills/factory-deliver/refs/extra.md"),
+    "附属文档\n",
+  );
+
+  await mkdir(join(home, ".config/software-factory"), { recursive: true });
+  await writeFile(
+    join(home, ".config/software-factory/repos.json"),
+    JSON.stringify({
+      version: 1,
+      defaults: { factory: { home: localFactory } },
+    }),
+  );
+
+  const api = { list: async () => ({ projects: [] }) } as unknown as Parameters<
+    typeof projectSkills
+  >[1];
+  const installed = await projectSkills(
+    home,
+    api,
+    skillsRpc.input.parse({ global: true, action: "install", suite: "core" }),
+  );
+  assert.ok(installed.ready.includes("factory-deliver"));
+  const installedSkill = await readFile(
+    join(home, ".agents/skills/factory-deliver/SKILL.md"),
+    "utf8",
+  );
+  assert.equal(
+    installedSkill,
+    bundle["factory-deliver"]["SKILL.md"].replaceAll(
+      "~/code/software-factory",
+      localFactory,
+    ),
+  );
+});

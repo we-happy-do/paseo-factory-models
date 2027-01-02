@@ -14,6 +14,7 @@ import {
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import bundle from "./skills.json";
+import type { ToolName } from "./sources";
 
 type Files = Record<string, { content: string; executable: boolean }>;
 const marker = ".paseo-software-factory";
@@ -87,11 +88,39 @@ async function localSkill(
   }
 }
 
+async function readLocalSkill(
+  dir: string,
+): Promise<Record<string, string> | null> {
+  const hasSkill = await lstat(join(dir, "SKILL.md")).then(
+    (info) => info.isFile(),
+    (e) => {
+      if (e.code === "ENOENT") return false;
+      throw e;
+    },
+  );
+  if (!hasSkill) return null;
+  const files: Record<string, string> = {};
+  for (const entry of await readdir(dir, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
+    const full = join(entry.parentPath, entry.name);
+    files[full.slice(dir.length + 1).replaceAll("\\", "/")] = await readFile(
+      full,
+      "utf8",
+    );
+  }
+  if (!Object.hasOwn(files, "SKILL.md")) return null;
+  return files;
+}
+
 export async function skills(
   root: string,
   action: "status" | "install" | "uninstall",
   factoryPath = "~/code/software-factory",
   suite: "core" | "superpowers" = "core",
+  localRepos?: Partial<Record<ToolName, string>>,
 ) {
   const result: {
     installed: string[];
@@ -105,8 +134,15 @@ export async function skills(
     Object.assign(selected, bundle.superpowers);
   } else {
     for (const [name, original] of Object.entries(bundle.core)) {
+      const tool: ToolName = name.startsWith("factory-")
+        ? "software-factory"
+        : "code-swarm-review";
+      const localDir = localRepos?.[tool];
+      const sourceFiles =
+        (localDir ? await readLocalSkill(join(localDir, "skills", name)) : null) ??
+        original;
       selected[name] = Object.fromEntries(
-        Object.entries(original).map(([file, text]) => [
+        Object.entries(sourceFiles).map(([file, text]) => [
           file,
           {
             content: text.replaceAll("~/code/software-factory", factoryPath),

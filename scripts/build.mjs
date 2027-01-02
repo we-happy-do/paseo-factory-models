@@ -4,7 +4,11 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { bundleSkills, coreNames } from "./bundle-skills.mjs";
+import {
+  bundleSkills,
+  coreNames,
+  resolveRepoFromConfig,
+} from "./bundle-skills.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -49,11 +53,18 @@ if (
 ) {
   const temp = mkdtempSync(join(tmpdir(), "paseo-factory-build-"));
   try {
-    const code = join(homedir(), "code");
-    function source(name, owner = "we-happy-do") {
-      const local = join(code, name);
-      if (owner === "we-happy-do" && existsSync(join(local, ".git")))
-        return local;
+    const home = homedir();
+    const code = join(home, "code");
+    function source(name, owner = "we-happy-do", envKey = "") {
+      if (envKey && process.env[envKey]?.trim()) {
+        return process.env[envKey].trim();
+      }
+      if (owner === "we-happy-do") {
+        const fromConfig = resolveRepoFromConfig(name, home);
+        if (fromConfig) return fromConfig;
+        const local = join(code, name);
+        if (existsSync(join(local, ".git"))) return local;
+      }
       const dest = join(temp, name);
       execFileSync(
         "git",
@@ -67,8 +78,16 @@ if (
       );
       return dest;
     }
-    process.env.PFM_FACTORY = source("software-factory");
-    process.env.PFM_CSR = source("code-swarm-review");
+    process.env.PFM_FACTORY = source(
+      "software-factory",
+      "we-happy-do",
+      "PFM_FACTORY",
+    );
+    process.env.PFM_CSR = source(
+      "code-swarm-review",
+      "we-happy-do",
+      "PFM_CSR",
+    );
     if (!process.env.PFM_SUPERPOWERS) {
       const local = join(homedir(), ".agents", "skills");
       // The global directory can contain unrelated personal skills.

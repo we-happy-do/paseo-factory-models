@@ -8,7 +8,19 @@
 
 ## 主机 CLI 和 Skills
 
-安装插件本身不会写入任何技能目录。在「主机命令行工具」手动安装 software-factory 和 code-swarm-review 到 ~/.local/bin。需要 Python 3.10+、Linux 或 macOS 和 Paseo 管理权限。默认使用 ~/.local/share/paseo-software-factory 下的独立离线运行时，不依赖本机源码仓，并保留已有外部命令。首次安装只在缺少配置时创建初始 repos.json（仅存放三档模型等全局默认项），目标项目可通过各自的 .factory/repo.json 免全局登记运行。正式交付还需要 Git、已认证的 gh、Paseo 提供方和项目依赖。用 software-factory doctor 检查。
+安装插件本身不会写入任何技能目录。在「主机命令行工具」手动安装 software-factory 和 code-swarm-review 到 ~/.local/bin。需要 Python 3.10+、Linux 或 macOS 和 Paseo 管理权限。默认使用 ~/.local/share/paseo-software-factory 下的独立离线运行时，不隐式依赖 ~/code/ 或本机源码仓，并保留已有外部命令。如需本地二次开发，可在 `~/.config/software-factory/repos.json` 中显式配置 `defaults.factory.home` 与 `defaults.csr.home`（支持 `~/` 与绝对路径，可单独配置其中一个启用混合模式）：
+
+```json
+{
+  "version": 1,
+  "defaults": {
+    "factory": { "home": "~/workspaces/software-factory" },
+    "csr": { "home": "/path/to/code-swarm-review" }
+  }
+}
+```
+
+显式配置本地源码路径后启用开发直连模式：安装不解压离线快照，直接将包装脚本指向该本地目录（改代码立即生效），且「软件工厂」套件的对应技能优先从本地仓 `skills/<name>/` 读取并替换正确的工厂路径；路径无效时直接报错并保留现场；切换离线与本地模式或更换本地源码目录前，请先按原配置卸载已安装的 CLI 再修改 `repos.json` 重新安装；卸载时仅删除受管包装脚本，绝不删除本地源码目录。首次安装只在缺少配置时创建初始 repos.json（仅存放三档模型等全局默认项），目标项目可通过各自的 .factory/repo.json 免全局登记运行。正式交付还需要 Git、已认证的 gh、Paseo 提供方和项目依赖。用 software-factory doctor 检查。
 
 「Skills 安装范围」默认打开「软件工厂」页签，包含 factory-deliver、factory-simplify、factory-retro、factory-whiteboard（手绘白板图）、csr-swarm-review、csr-pr-comment-resolver 和两份审查参考文档。「Superpowers」页签提供头脑风暴、测试驱动开发、调试和验证等通用技能。查看状态、安装和卸载都只针对当前页签。切换页签会清空待操作范围并取消卸载确认，已有安装不受影响。
 
@@ -20,4 +32,4 @@
 
 CLI 装齐后原按钮切换为「卸载」，6 秒内再次点击确认。卸载 CLI 会影响主机上的所有项目，保留配置、源码仓、外部命令和修改过的运行时。卸载 Paseo 插件前可以先在此页卸载相应内容。
 
-本地开发用 npm run bundle 从同级源码仓与 Home Repo 刷新快照。首次构建缺少本地仓时从 we-happy-do 的公开仓下载源码。本机定制的离线包请勿直接发布。
+本地开发用 npm run bundle 按 `PFM_FACTORY`/`PFM_CSR` → `repos.json`（`defaults.factory.home` / `defaults.csr.home`）→ `~/code/<name>` → 公开仓浅克隆的优先级刷新快照。本机定制的离线包请勿直接发布。

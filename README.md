@@ -6,13 +6,18 @@ Paseo 侧栏插件，集中选择软件工厂的 Flash、Pro 和交叉验证模�
 
 需要 Paseo 0.23.1 或更高版本、Node.js 22+、Python 3.10+ 和 Git。完整交付需要已登录的 GitHub CLI 和已配置的 Paseo 提供方。
 
-安装时优先使用守护进程主机上已有的 `~/code/software-factory` 和 `~/code/code-swarm-review`。缺少时用 Git 临时克隆 [Software Factory](https://github.com/we-happy-do/software-factory) 和 [Code Swarm Review](https://github.com/we-happy-do/code-swarm-review) 的公开源码，无需预先安装两个 CLI。
+安装与刷新离线快照时，按以下优先级定位 [Software Factory](https://github.com/we-happy-do/software-factory) 和 [Code Swarm Review](https://github.com/we-happy-do/code-swarm-review) 源码：
+
+1. 显式环境变量 `PFM_FACTORY` / `PFM_CSR`
+2. 本机 `~/.config/software-factory/repos.json` 中的 `defaults.factory.home` / `defaults.csr.home`（需为本地 Git 仓库）
+3. 同级目录 `~/code/software-factory` 与 `~/code/code-swarm-review`（存在 `.git`）
+4. 临时浅克隆公开 GitHub 仓库 `we-happy-do/<name>`，无需预先安装两个 CLI。
 
 ```sh
 paseo plugin install git:we-happy-do/paseo-software-factory
 ```
 
-插件构建时从源码生成仅供本机使用的运行包。Skills 优先使用本机 Home Repo 的共享版本，缺少时使用对应工具仓库的版本。构建不会把技能写入全局目录。请只在可信主机上安装。
+插件构建时从上述源码仓（优先其 `skills/<name>/`，缺失时回退到本机 Home Repo 共享目录）生成仅供本机使用的运行包。构建不会把技能写入全局目录。请只在可信主机上安装。
 
 构建 [Superpowers](https://github.com/obra/superpowers) 时，可用 `PFM_SUPERPOWERS` 指定专用源码仓或其 `skills/` 目录。默认从 `~/.agents/skills/` 读取已知的 15 个套件技能，避免打包其他个人技能。缺项时临时浅克隆上游仓库，收集全部技能。安装时直接使用离线快照。
 
@@ -29,6 +34,30 @@ paseo plugin install git:we-happy-do/paseo-software-factory
    跟随开启后，侧栏会把客户端明暗同步到守护进程主机的 `defaults.whiteboard.theme`（`dark` 或 `light`）。跟随开关单独保存在 `follow_client`。静默同步不会覆盖手动保存的备份。
 
 4. 要移除本插件安装的内容，先切到要卸载的套件页签，再取消勾选目标项目或全局范围并确认卸载。完整的本地副本和目录软链接计入已装，由外部管理。仅删除带插件标记且文件清单、内容和执行位未变的技能目录。CLI 装齐后同一个按钮切换为「卸载」，6 秒内再次点击确认。已有同名文件、软链接、修改过的技能和配置均保留。
+
+## 本地源码开发直连（可选）
+
+未配置本地路径（或配置指向 `~/.local/share/paseo-software-factory/<name>`）时，主机 CLI 默认使用 `~/.local/share/paseo-software-factory/` 下的独立离线快照，绝不隐式绑定 `~/code/`。
+
+如需在本地二次开发 `software-factory` 或 `code-swarm-review` 并让改动立即生效，可在守护进程主机的 `~/.config/software-factory/repos.json` 中显式配置 `defaults.factory.home` 和/或 `defaults.csr.home`（支持 `~/` 与绝对路径，也可仅配置其一以启用混合模式）：
+
+```json
+{
+  "version": 1,
+  "defaults": {
+    "factory": {
+      "home": "~/workspaces/software-factory"
+    },
+    "csr": {
+      "home": "/path/to/code-swarm-review"
+    }
+  }
+}
+```
+
+- **开发直连模式**：安装时校验目标目录存在有效入口（`factory/cli.py` 或 `core/cli.py`），不解压离线快照，直接生成指向本地源码的 `~/.local/bin/<name>` 包装脚本；安装/校验「软件工厂」核心 Skills 时优先从对应本地仓库的 `skills/<name>/` 读取最新 Markdown 并替换正确的工厂路径。
+- **切换顺序**：在离线快照与本地直连之间切换，或更换本地源码目录前，请先在原配置下卸载已安装的 CLI，再修改 `repos.json` 并重新安装；若直接修改路径，插件会保留旧脚本并提示先按旧配置卸载。
+- **安全边界**：路径无效时明确报错且不修改或删除任何已有命令与源码目录；卸载 CLI 时仅删除受管包装脚本，**绝不触碰或删除本地源码目录**。
 
 ## 本地开发
 

@@ -4,7 +4,12 @@ import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { RpcInput } from "@getpaseo/plugin";
 import type { skillsRpc } from "../shared/skills";
 import { skills } from "./skills";
-import { runtimeDir } from "./install";
+import {
+  OFFLINE_BASE,
+  resolveAllSources,
+  toolNames,
+  type ToolName,
+} from "./sources";
 
 type Projects = PluginHandlerContext["paseo"]["projects"];
 export async function projects(api: Projects) {
@@ -40,10 +45,17 @@ export async function projectSkills(
     if (info && !info.isDirectory())
       throw Error("技能路径包含链接或非目录，已停止。");
   }
-  return skills(
-    target,
-    input.action,
-    "~/" + (await runtimeDir(home, "software-factory", false)),
-    input.suite,
-  );
+  let factoryPath = "~/" + OFFLINE_BASE + "/software-factory";
+  let localRepos: Partial<Record<ToolName, string>> | undefined;
+  if (input.suite === "core") {
+    const sources = await resolveAllSources(home, { validate: true });
+    factoryPath = sources["software-factory"].displayPath;
+    localRepos = {};
+    for (const name of toolNames) {
+      if (sources[name].mode === "local") {
+        localRepos[name] = sources[name].dir;
+      }
+    }
+  }
+  return skills(target, input.action, factoryPath, input.suite, localRepos);
 }

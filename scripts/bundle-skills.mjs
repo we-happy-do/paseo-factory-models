@@ -1,10 +1,25 @@
 import { isUtf8 } from "node:buffer";
 // Only package the shared distribution, never local settings or credentials.
-import { readFileSync, writeFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { existsSync, statSync } from "node:fs";
-const root = join(homedir(), "code/home_repo/.agents/skills");
+import { isAbsolute, join, resolve } from "node:path";
+
+const OFFLINE_BASE = ".local/share/paseo-software-factory";
+const CONFIG_KEYS = {
+  "software-factory": "factory",
+  "code-swarm-review": "csr",
+};
+const ENV_KEYS = {
+  "software-factory": "PFM_FACTORY",
+  "code-swarm-review": "PFM_CSR",
+};
+
 export const coreNames = [
   "factory-deliver",
   "factory-simplify",
@@ -14,18 +29,55 @@ export const coreNames = [
   "csr-pr-comment-resolver",
 ];
 
+export function resolveRepoFromConfig(name, home = homedir()) {
+  const key = CONFIG_KEYS[name];
+  if (!key) return null;
+  try {
+    const raw = readFileSync(
+      join(home, ".config/software-factory/repos.json"),
+      "utf8",
+    );
+    const config = JSON.parse(raw);
+    const configured = config?.defaults?.[key]?.home;
+    if (typeof configured !== "string" || !configured.trim()) return null;
+    const trimmed = configured.trim().replace(/\/+$/, "") || "/";
+    let dir;
+    if (trimmed === "~") dir = resolve(home);
+    else if (trimmed.startsWith("~/")) dir = resolve(home, trimmed.slice(2));
+    else if (isAbsolute(trimmed)) dir = resolve(trimmed);
+    else return null;
+    if (dir === resolve(home, OFFLINE_BASE, name)) return null;
+    return existsSync(join(dir, ".git")) ? dir : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveLocalRepo(name, home = homedir()) {
+  const envDir = process.env[ENV_KEYS[name]]?.trim();
+  if (envDir) return envDir;
+  const fromConfig = resolveRepoFromConfig(name, home);
+  if (fromConfig) return fromConfig;
+  const fallback = join(home, "code", name);
+  return existsSync(join(fallback, ".git")) ? fallback : null;
+}
+
 function collectCore() {
+  const home = homedir();
+  const homeRepoSkills = join(home, "code/home_repo/.agents/skills");
+  const repos = {
+    "software-factory": resolveLocalRepo("software-factory", home),
+    "code-swarm-review": resolveLocalRepo("code-swarm-review", home),
+  };
   const core = {};
   for (const name of coreNames) {
-    const factory = name.startsWith("factory-");
-    const shared = join(root, name);
-    const dir = existsSync(join(shared, "SKILL.md"))
-      ? shared
-      : join(
-          factory ? process.env.PFM_FACTORY : process.env.PFM_CSR,
-          "skills",
-          name,
-        );
+    const tool = name.startsWith("factory-")
+      ? "software-factory"
+      : "code-swarm-review";
+    const fromRepo = repos[tool] ? join(repos[tool], "skills", name) : null;
+    const shared = join(homeRepoSkills, name);
+    const dir =
+      fromRepo && existsSync(join(fromRepo, "SKILL.md")) ? fromRepo : shared;
     const files = {};
     for (const entry of readdirSync(dir, {
       recursive: true,
