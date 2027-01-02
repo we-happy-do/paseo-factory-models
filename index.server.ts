@@ -5,7 +5,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { configure, syncWhiteboard } from "./server/config";
+import { configurePostMerge } from "./server/post-merge";
 import { modelsRpc, whiteboardSyncRpc } from "./shared/models";
+import { postMergeRpc } from "./shared/post-merge";
 
 export default function contribute(server: PluginServerContext) {
   const path = join(homedir(), ".config/software-factory/repos.json");
@@ -40,6 +42,11 @@ export default function contribute(server: PluginServerContext) {
   }
   server.handle(modelsRpc, (input, ctx) => {
     const run = () => configure(path, ctx.paseo.providers, input);
+    return input.save ? serialize(run) : pending.then(run);
+  });
+  server.handle(postMergeRpc, (input, ctx) => {
+    const run = () =>
+      configurePostMerge(path, homedir(), ctx.paseo.projects, input);
     return input.save ? serialize(run) : pending.then(run);
   });
   server.handle(whiteboardSyncRpc, ({ appearance }) =>

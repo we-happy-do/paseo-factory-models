@@ -1,4 +1,5 @@
 import { SkillInstaller } from "./client/skills";
+import { PostMergeConfig } from "./client/post-merge";
 import brand from "./client/icon.svg";
 import { ScrollView, Text, View } from "react-native";
 import factoryIcon from "./client/factory.svg";
@@ -67,6 +68,11 @@ function ModelScreen({ host, layout, theme }: PluginSurfaceProps) {
           </View>
         </View>
         <Form key={host.id} hostId={host.id} theme={theme} />
+        <PostMergeConfig
+          key={"post-merge-" + host.id}
+          hostId={host.id}
+          theme={theme}
+        />
         <SkillInstaller
           theme={theme}
           key={"skills-" + host.id}
@@ -80,6 +86,11 @@ function ModelSettings({ host, theme }: PluginSurfaceProps) {
   return (
     <>
       <Form key={host.id} hostId={host.id} theme={theme} />
+      <PostMergeConfig
+        key={"post-merge-" + host.id}
+        hostId={host.id}
+        theme={theme}
+      />
       <SkillInstaller
         theme={theme}
         key={"skills-" + host.id}
@@ -112,6 +123,9 @@ function Form({ hostId, theme }: { hostId: string; theme: PluginTheme }) {
       request({ save: { ...pending, clientAppearance: appearance } }),
     onSuccess: (result) => {
       cache.setQueryData(queryKey, result);
+      void cache.invalidateQueries({
+        queryKey: ["paseo-software-factory.post-merge", hostId],
+      });
       setDraft(undefined);
     },
   });
