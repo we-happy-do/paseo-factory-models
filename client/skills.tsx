@@ -226,7 +226,7 @@ export function SkillInstaller({ hostId, theme }: Props) {
         try {
           const next = await cli({ action: "update" });
           cache.setQueryData(cliKey, next);
-          cliUpdated = cliOutdated;
+          cliUpdated = next.updated.length;
         } catch (e) {
           failures.push(
             "CLI：" + (e instanceof Error ? e.message : "更新失败"),
@@ -249,7 +249,7 @@ export function SkillInstaller({ hostId, theme }: Props) {
                 }
               : old,
           );
-          skillsUpdated++;
+          if (state.updated.length > 0) skillsUpdated++;
         } catch (e) {
           failures.push(
             item.label + "：" + (e instanceof Error ? e.message : "更新失败"),
@@ -301,6 +301,29 @@ export function SkillInstaller({ hostId, theme }: Props) {
               ? "确认卸载"
               : "卸载";
 
+  const checkErrors: string[] = [];
+  if (tools.error) {
+    checkErrors.push(
+      "CLI：" + (tools.error instanceof Error ? tools.error.message : "检查失败"),
+    );
+  }
+  if (scopes.error) {
+    checkErrors.push(
+      "Skills：" +
+        (scopes.error instanceof Error ? scopes.error.message : "检查失败"),
+    );
+  }
+  const seenRowErrors = new Set<string>();
+  for (const row of allRows) {
+    if (!row.error) continue;
+    const msg = `${row.label}：${row.error}`;
+    if (seenRowErrors.has(msg)) continue;
+    seenRowErrors.add(msg);
+    checkErrors.push(msg);
+  }
+  const hasCheckErrors =
+    tools.isError || scopes.isError || checkErrors.length > 0;
+
   const updateParts = [
     cliOutdated > 0 ? `CLI ${cliOutdated} 项` : "",
     outdatedSkillTargets.length > 0
@@ -308,12 +331,14 @@ export function SkillInstaller({ hostId, theme }: Props) {
       : "",
   ].filter(Boolean);
   const updateLabel = hasUpdates
-    ? `可更新 · ${updateParts.join(" / ")}`
+    ? `可更新 · ${updateParts.join(" / ")}${hasCheckErrors ? "（部分检测失败）" : ""}`
     : tools.isLoading || scopes.isLoading
       ? "检查版本状态…"
-      : hasInstalled
-        ? "已是最新"
-        : "尚未安装";
+      : hasCheckErrors
+        ? "版本检测失败"
+        : hasInstalled
+          ? "已是最新"
+          : "尚未安装";
 
   const updateResult = updateAll.data;
   const updateResultParts = updateResult
@@ -328,7 +353,9 @@ export function SkillInstaller({ hostId, theme }: Props) {
     ? "正在更新插件管理且未修改的 CLI 与 Skills…"
     : updateResult && updateResultParts.length > 0
       ? `已更新 · ${updateResultParts.join(" / ")}。外部工具与用户自改技能已保留。`
-      : "仅更新插件管理且未修改的内容，外部工具与用户自改技能安全保留。";
+      : updateResult && updateResult.failures.length === 0
+        ? "未发现需要更新的受管项，外部工具与用户自改技能已保留。"
+        : "仅更新插件管理且未修改的内容，外部工具与用户自改技能安全保留。";
 
   const toggle = (id: string, next: "install" | "uninstall") => {
     skillChange.reset();
@@ -353,14 +380,18 @@ export function SkillInstaller({ hostId, theme }: Props) {
           label={updateLabel}
           hint={updateHint}
           error={
-            updateResult?.failures.join("\n") || updateAll.error?.message
+            updateResult?.failures.join("\n") ||
+            updateAll.error?.message ||
+            (checkErrors.length > 0 ? checkErrors.join("\n") : undefined)
           }
           actionLabel={
             updateAll.isPending
               ? "更新中…"
               : hasUpdates
                 ? "更新"
-                : "检查更新"
+                : hasCheckErrors
+                  ? "重试"
+                  : "检查更新"
           }
           disabled={anyBusy}
           onPress={() => {

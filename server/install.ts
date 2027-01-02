@@ -68,7 +68,7 @@ function parseRuntimeMarker(
       typeof parsed.rev === "string" &&
       parsed.rev.length > 0 &&
       typeof parsed.hash === "string" &&
-      parsed.hash.length > 0
+      /^[0-9a-f]{64}$/.test(parsed.hash)
     ) {
       return { kind: "json", rev: parsed.rev, hash: parsed.hash };
     }
@@ -325,6 +325,37 @@ async function verifyCommand(
   }
 }
 
+export async function rollbackRuntimeSwap(
+  target: string,
+  runtimeBackup: string | null,
+  runtimeSwapped: boolean,
+): Promise<string | null> {
+  if (runtimeSwapped) {
+    await rm(target, { recursive: true, force: true }).catch(() => {});
+    if (runtimeBackup) {
+      try {
+        await rename(runtimeBackup, target);
+      } catch {
+        return `已保留旧版备份供恢复：${runtimeBackup}`;
+      }
+    }
+    return null;
+  }
+  if (runtimeBackup) {
+    const occupied = await exists(target).catch(() => true);
+    if (!occupied) {
+      try {
+        await rename(runtimeBackup, target);
+        return null;
+      } catch {
+        return `无法自动恢复旧版备份，已保留供恢复：${runtimeBackup}`;
+      }
+    }
+    return `目标目录已被占用，已保留旧版备份供恢复：${runtimeBackup}`;
+  }
+  return null;
+}
+
 async function updateTool(
   home: string,
   command: string,
@@ -332,9 +363,9 @@ async function updateTool(
   source: ResolvedSource,
   expected: string,
   options: RunOptions,
-) {
+): Promise<boolean> {
   const beforeParsed = await readManagedScript(command, name);
-  if (!beforeParsed) return;
+  if (!beforeParsed) return false;
   const beforeMismatched = !matchesSource(beforeParsed, source);
   const beforeRuntime =
     source.mode === "offline" ? await inspectRuntime(home, name) : null;
@@ -344,12 +375,13 @@ async function updateTool(
     (!beforeMismatched &&
       source.mode === "offline" &&
       beforeRuntime === "outdated");
-  if (!canUpdate) return;
+  if (!canUpdate) return false;
 
   const oldScript = await readFile(command, "utf8");
   const target = join(home, OFFLINE_BASE, name);
   let runtimeBackup: string | null = null;
-  let runtimeCreated = false;
+  let runtimeSwapped = false;
+  let scriptReplaced = false;
   try {
     if (
       source.mode === "offline" &&
@@ -358,46 +390,67 @@ async function updateTool(
       const stage = await writeStagedRuntime(dirname(target), name);
       try {
         if (beforeRuntime === "outdated") {
-          runtimeBackup = join(
+          const backupPath = join(
             dirname(target),
             `.backup-${randomBytes(6).toString("hex")}`,
           );
-          await rename(target, runtimeBackup);
-        } else {
-          runtimeCreated = true;
+          await rename(target, backupPath);
+          runtimeBackup = backupPath;
         }
         await rename(stage, target);
+        runtimeSwapped = true;
       } catch (error) {
-        await rm(stage, { recursive: true, force: true });
+        await rm(stage, { recursive: true, force: true }).catch(() => {});
         throw error;
       }
     }
     if (beforeMismatched) {
       await replaceScript(command, expected, 0o755);
+      scriptReplaced = true;
     }
     await verifyCommand(command, name, options);
-    if (runtimeBackup) {
-      await rm(runtimeBackup, { recursive: true, force: true });
-    }
-    if (
-      beforeMismatched &&
-      beforeParsed.mode === "offline" &&
-      source.mode === "local"
-    ) {
-      await removeRuntime(home, name);
-    }
   } catch (error) {
-    if (beforeMismatched) {
+    if (scriptReplaced) {
       await replaceScript(command, oldScript, 0o755).catch(() => {});
     }
-    if (runtimeBackup) {
-      await rm(target, { recursive: true, force: true }).catch(() => {});
-      await rename(runtimeBackup, target).catch(() => {});
-    } else if (runtimeCreated) {
-      await rm(target, { recursive: true, force: true }).catch(() => {});
+    const recoveryNote = await rollbackRuntimeSwap(
+      target,
+      runtimeBackup,
+      runtimeSwapped,
+    );
+    if (recoveryNote) {
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new Error(`${msg}（${recoveryNote}）`);
     }
     throw error;
   }
+
+  // 提交点之后（新版已验证可用）：单独清理备份和旧运行时，失败不回滚新版，仅报告残留路径。
+  const leftovers: string[] = [];
+  if (runtimeBackup) {
+    try {
+      await rm(runtimeBackup, { recursive: true, force: true });
+    } catch {
+      leftovers.push(runtimeBackup);
+    }
+  }
+  if (
+    beforeMismatched &&
+    beforeParsed.mode === "offline" &&
+    source.mode === "local"
+  ) {
+    try {
+      await removeRuntime(home, name);
+    } catch {
+      leftovers.push(target);
+    }
+  }
+  if (leftovers.length > 0) {
+    throw new Error(
+      `${name} 新版已生效，但清理旧文件失败，请手动检查残留路径：${leftovers.join("、")}`,
+    );
+  }
+  return true;
 }
 
 export async function installKit(
@@ -434,6 +487,7 @@ export async function installKit(
   const commands: string[] = [];
   const managed: string[] = [];
   const outdated: string[] = [];
+  const updated: string[] = [];
   for (const name of toolNames) {
     const source = resolved[name];
     const command = join(bin, name);
@@ -445,7 +499,9 @@ export async function installKit(
       await createOnly(command, expected, 0o755);
       await verifyCommand(command, name, options);
     } else if (update) {
-      await updateTool(home, command, name, source, expected, options);
+      if (await updateTool(home, command, name, source, expected, options)) {
+        updated.push(name);
+      }
     }
     const parsed = await readManagedScript(command, name);
     const mismatched = Boolean(parsed && !matchesSource(parsed, source));
@@ -499,6 +555,7 @@ export async function installKit(
     managed,
     commands,
     outdated,
+    updated,
     configured: await exists(config),
     onPath: process.env.PATH?.split(":").includes(bin) ?? false,
     sources: {

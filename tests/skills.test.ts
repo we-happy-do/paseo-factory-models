@@ -12,7 +12,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { skills } from "../server/skills";
+import { skills, removeVerifiedManagedFiles } from "../server/skills";
 import snapshot from "../server/skills.json";
 
 const bundle = snapshot.core;
@@ -691,12 +691,60 @@ test("本地开发仓更新 Skill 内容后检测为 outdated 并支持通过 sk
     skillsRpc.input.parse({ global: true, action: "update", suite: "core" }),
   );
   assert.deepEqual(updated.outdated, []);
+  assert.deepEqual(updated.updated, ["factory-deliver"]);
   assert.equal(updated.ready.length, 6);
+  const secondUpdate = await projectSkills(
+    home,
+    api,
+    skillsRpc.input.parse({ global: true, action: "update", suite: "core" }),
+  );
+  assert.deepEqual(secondUpdate.updated, []);
   assert.equal(
     await readFile(
       join(home, ".agents/skills/factory-deliver/SKILL.md"),
       "utf8",
     ),
     "---\nname: factory-deliver\n---\n版本 v2\n",
+  );
+});
+
+test("损坏的技能 JSON 指纹（非 64 位十六进制）判定为 preserved 且卸载时保留", async (t) => {
+  const root = await setup(t);
+  await skills(root, "install");
+  const markerPath = join(root, "factory-deliver/.paseo-software-factory");
+  await writeFile(
+    markerPath,
+    JSON.stringify({ name: "factory-deliver", hash: "not-a-valid-sha256" }) +
+      "\n",
+  );
+
+  const status = await skills(root, "status");
+  assert.ok(status.preserved.includes("factory-deliver"));
+  assert.ok(!status.ready.includes("factory-deliver"));
+  assert.ok(!status.managed.includes("factory-deliver"));
+
+  const uninstalled = await skills(root, "uninstall");
+  assert.ok(uninstalled.preserved.includes("factory-deliver"));
+  assert.ok(await readFile(join(root, "factory-deliver/SKILL.md"), "utf8"));
+});
+
+test("非递归移除隔离目录时保留未核验的新增文件并报告恢复路径", async (t) => {
+  const root = await setup(t);
+  const isolated = join(root, ".factory-uninstall-test");
+  await mkdir(join(isolated, "refs"), { recursive: true });
+  await writeFile(join(isolated, "SKILL.md"), "managed");
+  await writeFile(join(isolated, "refs/guide.md"), "managed-ref");
+  await writeFile(join(isolated, ".paseo-software-factory"), "marker");
+  // 模拟并发写入的未核验新增文件
+  await writeFile(join(isolated, "refs/concurrent-new.txt"), "precious-data");
+
+  await assert.rejects(
+    removeVerifiedManagedFiles(isolated, ["SKILL.md", "refs/guide.md"], ["refs"]),
+    new RegExp(isolated.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+  );
+  // 并发新增文件必须完整保留
+  assert.equal(
+    await readFile(join(isolated, "refs/concurrent-new.txt"), "utf8"),
+    "precious-data",
   );
 });

@@ -1,10 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, readFile, writeFile, mkdir } from "node:fs/promises";
+import {
+  chmod,
+  mkdtemp,
+  rm,
+  readFile,
+  writeFile,
+  mkdir,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { installKit, computeRuntimeHash } from "../server/install";
+import {
+  installKit,
+  computeRuntimeHash,
+  rollbackRuntimeSwap,
+} from "../server/install";
 
 async function sandbox(t: import("node:test").TestContext) {
   const home = await mkdtemp(join(tmpdir(), "paseo-software-factory-clean "));
@@ -49,7 +60,8 @@ test("离线安装两个可运行命令，重复安装保留配置", async (t) =
     ),
     /core\/cli.py/,
   );
-  await writeFile(cfg, "custom");
+  const customJson = '{"version":1,"custom":true}\n';
+  await writeFile(cfg, customJson);
   await installKit(home, "install");
   const removed = await installKit(home, "uninstall");
   assert.deepEqual(removed.commands, []);
@@ -62,7 +74,7 @@ test("离线安装两个可运行命令，重复安装保留配置", async (t) =
     ),
     { code: "ENOENT" },
   );
-  assert.equal(await readFile(cfg, "utf8"), "custom");
+  assert.equal(await readFile(cfg, "utf8"), customJson);
 });
 test("保留不可用的现有命令并提示", async (t) => {
   const home = await sandbox(t);
@@ -576,6 +588,7 @@ test("旧版受管 CLI 离线快照被识别为 outdated，执行 update 原子�
 
   const updated = await installKit(home, "update");
   assert.deepEqual(updated.outdated, []);
+  assert.deepEqual(updated.updated, ["software-factory"]);
   assert.deepEqual(updated.managed, ["software-factory"]);
   assert.ok(updated.commands.includes("software-factory"));
 
@@ -608,6 +621,7 @@ test("用户自改离线 CLI 运行时不识别为 outdated，执行 update 绝�
 
   const updated = await installKit(home, "update");
   assert.deepEqual(updated.outdated, []);
+  assert.deepEqual(updated.updated, []);
   assert.equal(await readFile(customFile, "utf8"), "my-patch");
 });
 
@@ -666,4 +680,103 @@ test("离线与本地直连模式切换时 CLI 识别为 outdated 并通过 upda
     await readFile(join(localSf, "factory/cli.py"), "utf8"),
     /local-v1/,
   );
+});
+
+test("repos.json 损坏时 CLI 状态检查与更新均报错并保留本地直连脚本", async (t) => {
+  const home = await sandbox(t);
+  const localSf = join(home, "repos/dev-sf");
+  await makeMockTool(localSf, "factory", "local-ok");
+  const cfgDir = join(home, ".config/software-factory");
+  const cfgPath = join(cfgDir, "repos.json");
+  await mkdir(cfgDir, { recursive: true });
+  await writeFile(
+    cfgPath,
+    JSON.stringify({ version: 1, defaults: { factory: { home: localSf } } }),
+  );
+  await installKit(home, "install");
+  const shimPath = join(home, ".local/bin/software-factory");
+  const originalShim = await readFile(shimPath, "utf8");
+
+  // 破坏 repos.json
+  await writeFile(cfgPath, "{invalid-json");
+  await assert.rejects(installKit(home, "status"), /repos\.json/);
+  await assert.rejects(installKit(home, "update"), /repos\.json/);
+  assert.equal(await readFile(shimPath, "utf8"), originalShim);
+});
+
+test("新版 CLI 验证通过后备份清理失败时保留新版并报告残留路径", async (t) => {
+  const home = await sandbox(t);
+  const bin = join(home, ".local/bin");
+  const env = { HOME: home, PATH: bin + ":/usr/bin:/bin" };
+  await installKit(home, "install");
+
+  const sfRuntime = join(
+    home,
+    ".local/share/paseo-software-factory/software-factory",
+  );
+  await rm(sfRuntime, { recursive: true, force: true });
+  const oldFiles: Record<string, string> = {
+    "factory/__init__.py": "",
+    "factory/cli.py": 'print("doctor old-snapshot")\n',
+  };
+  const oldFactoryDir = join(sfRuntime, "factory");
+  await mkdir(oldFactoryDir, { recursive: true });
+  for (const [file, content] of Object.entries(oldFiles)) {
+    await writeFile(join(sfRuntime, file), content);
+  }
+  await writeFile(
+    join(sfRuntime, ".paseo-software-factory"),
+    JSON.stringify({
+      rev: "old-rev-000",
+      hash: computeRuntimeHash(oldFiles),
+    }) + "\n",
+  );
+
+  // 将旧版子目录设为只读，使提交后清理备份失败
+  await chmod(oldFactoryDir, 0o555);
+  try {
+    await assert.rejects(installKit(home, "update"), /\.backup-|残留|清理失败/);
+    // 新版命令仍保持可用，未被错误回滚
+    const out = execFileSync("software-factory", ["overview", "--all"], {
+      env,
+      cwd: tmpdir(),
+      encoding: "utf8",
+    });
+    assert.match(out, /runs|items|total/);
+  } finally {
+    const parent = join(home, ".local/share/paseo-software-factory");
+    const { readdir } = await import("node:fs/promises");
+    for (const entry of await readdir(parent).catch(() => [])) {
+      await chmod(join(parent, entry, "factory"), 0o755).catch(() => {});
+    }
+  }
+});
+
+test("更新回滚时目标被外部目录占用时不误删外部目录，保留备份并报告恢复路径", async (t) => {
+  const home = await sandbox(t);
+  const parent = join(home, "runtimes");
+  await mkdir(parent, { recursive: true });
+  const target = join(parent, "software-factory");
+  const backup = join(parent, ".backup-test");
+  await mkdir(target, { recursive: true });
+  await writeFile(join(target, "external.txt"), "do-not-delete");
+  await mkdir(backup, { recursive: true });
+  await writeFile(join(backup, "old.txt"), "old-backup");
+
+  // 场景 1：尚未换入（swapped=false），无备份 -> 绝不删除 target
+  const note1 = await rollbackRuntimeSwap(target, null, false);
+  assert.equal(note1, null);
+  assert.equal(
+    await readFile(join(target, "external.txt"), "utf8"),
+    "do-not-delete",
+  );
+
+  // 场景 2：已备份但未换入（swapped=false），目标被外部目录占用 -> 保留外部目录与备份，返回恢复路径
+  const note2 = await rollbackRuntimeSwap(target, backup, false);
+  assert.ok(note2 && note2.includes(backup));
+  assert.equal(
+    await readFile(join(target, "external.txt"), "utf8"),
+    "do-not-delete",
+  );
+  assert.equal(await readFile(join(backup, "old.txt"), "utf8"), "old-backup");
 });

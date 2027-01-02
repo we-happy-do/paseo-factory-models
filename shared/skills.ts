@@ -12,6 +12,7 @@ export const cliRpc = defineRpc({
     commands: list,
     managed: list,
     outdated: list,
+    updated: list,
     configured: z.boolean(),
     onPath: z.boolean(),
     sources: z.object({
@@ -41,6 +42,7 @@ export const skillsRpc = defineRpc({
     installed: list,
     ready: list,
     outdated: list,
+    updated: list,
     missing: list,
     preserved: list,
     managed: list,

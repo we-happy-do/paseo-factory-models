@@ -140,12 +140,22 @@ test("本地路径无效或缺少入口文件时返回清晰中文错误，不�
   );
 });
 
-test("repos.json 非法 JSON 时不崩溃，按未配置处理", async (t) => {
+test("repos.json 非法 JSON 或非对象时报错，不静默回退到离线模式", async (t) => {
   const home = await sandbox(t);
   const dir = join(home, ".config/software-factory");
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "repos.json"), "custom");
-  const sources = await resolveAllSources(home, { validate: true });
-  assert.equal(sources["software-factory"].mode, "offline");
-  assert.equal(sources["code-swarm-review"].mode, "offline");
+  await assert.rejects(
+    resolveAllSources(home, { validate: false }),
+    /repos\.json.*解析|无效|损坏/,
+  );
+  await assert.rejects(
+    resolveAllSources(home, { validate: true }),
+    /repos\.json.*解析|无效|损坏/,
+  );
+  await writeFile(join(dir, "repos.json"), "[]");
+  await assert.rejects(
+    resolveAllSources(home, { validate: false }),
+    /repos\.json.*对象|格式|无效/,
+  );
 });
